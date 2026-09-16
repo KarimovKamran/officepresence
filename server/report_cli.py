@@ -63,7 +63,7 @@ def main() -> None:
 
     output_dir = args.output_dir or settings.local_output_folder
 
-    repository = PresenceRepository(settings.database_path, office_host_patterns=settings.office_host_patterns)
+    repository = PresenceRepository(settings.database_path, office_groups=settings.office_groups)
     events = repository.get_events(period_start_utc, period_end_utc)
     other_events = repository.get_other_activity_events(period_start_utc, period_end_utc)
     print(f"Найдено событий за период (офисные компьютеры): {len(events)}")

@@ -17,8 +17,10 @@
     <thead>
         <tr>
             <th>Статус</th>
+            <th>Офис</th>
             <th>Пользователь</th>
             <th>Компьютер</th>
+            <th>Первый пакет сегодня</th>
             <th>Последний пакет</th>
             <th>Часов сегодня</th>
         </tr>
@@ -33,8 +35,10 @@
                     <span class="badge badge-offline">не на связи</span>
                 {% endif %}
             </td>
+            <td>{{ row.office }}</td>
             <td>{{ row.user }}</td>
             <td>{{ row.host }}</td>
+            <td>{{ row.first_seen_today }}</td>
             <td>{{ row.last_seen_local }} ({{ row.minutes_ago }} мин назад)</td>
             <td>{{ "%.2f"|format(row.hours_today) }}</td>
         </tr>

@@ -17,6 +17,22 @@ else:
 
 DEFAULT_CONFIG_PATH = _APP_DIR / "config.json"
 
+_DEFAULT_OFFICE_GROUPS = {
+    "Москва": ["WS-MSK*"],
+    "Дубай": ["WS-DXB*"],
+    "Гонконг": ["WS-HK*"],
+}
+
+
+def _load_office_groups(raw: dict) -> dict:
+    if "office_groups" in raw:
+        return {str(name): list(patterns) for name, patterns in raw["office_groups"].items()}
+    if "office_host_patterns" in raw:
+        # Back-compat with the older flat list (pre office grouping/sorting): no named
+        # per-office info in that shape, so everything lands in a single implicit group.
+        return {"Офис": list(raw["office_host_patterns"])}
+    return dict(_DEFAULT_OFFICE_GROUPS)
+
 
 @dataclass
 class Settings:
@@ -31,7 +47,7 @@ class Settings:
     database_path: str
     log_file: Optional[str]
     local_output_folder: str  # where reports generated from the web UI/CLI are saved
-    office_host_patterns: list  # glob patterns (e.g. "WS-MSK*"); only matching hosts count as office presence
+    office_groups: dict  # named office -> glob patterns, e.g. {"Москва": ["WS-MSK*"]}; only matching hosts count as office presence
 
     # Web dashboard
     web_host: str
@@ -58,7 +74,7 @@ def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
         database_path=raw["database_path"],
         log_file=raw.get("log_file"),
         local_output_folder=raw["local_output_folder"],
-        office_host_patterns=list(raw.get("office_host_patterns", [])),
+        office_groups=_load_office_groups(raw),
         web_host=raw.get("web_host", "0.0.0.0"),
         web_port=int(raw.get("web_port", 8080)),
         web_secret_key=web_secret_key,

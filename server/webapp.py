@@ -15,7 +15,7 @@ from __future__ import annotations
 import functools
 import re
 import sys
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -40,6 +40,19 @@ from server.settings import DEFAULT_CONFIG_PATH, Settings, load_settings  # noqa
 
 _SAFE_REPORT_FILENAME = re.compile(r"^OfficePresence_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.xlsx$")
 
+# The dashboard's "today" is a business day starting at 04:00 local, not midnight — a
+# packet at 01:30 still belongs to the previous business day. Only affects the dashboard
+# (hours-so-far, first-packet time); the .xlsx reports use plain calendar days for
+# whatever period the admin picks on /reports.
+_BUSINESS_DAY_START_HOUR = 4
+
+
+def _business_day_start(now_local: datetime) -> datetime:
+    day = now_local.date()
+    if now_local.hour < _BUSINESS_DAY_START_HOUR:
+        day = day - timedelta(days=1)
+    return datetime.combine(day, time(hour=_BUSINESS_DAY_START_HOUR), tzinfo=now_local.tzinfo)
+
 
 def create_app(settings: Settings | None = None) -> Flask:
     settings = settings or load_settings(DEFAULT_CONFIG_PATH)
@@ -57,7 +70,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     app = Flask(__name__)
     app.secret_key = settings.web_secret_key
 
-    repository = PresenceRepository(settings.database_path, office_host_patterns=settings.office_host_patterns)
+    repository = PresenceRepository(settings.database_path, office_groups=settings.office_groups)
     tz = ZoneInfo(settings.timezone)
 
     def login_required(view):
@@ -94,17 +107,28 @@ def create_app(settings: Settings | None = None) -> Flask:
     @login_required
     def dashboard():
         now_utc = datetime.now(timezone.utc)
+        now_local = datetime.now(tz)
         online_cutoff = now_utc - timedelta(minutes=settings.online_threshold_minutes)
         lookback_cutoff = now_utc - timedelta(hours=24)
 
         latest = repository.get_latest_heartbeats(lookback_cutoff)
 
-        today_local = datetime.now(tz).date()
-        today_start_utc = datetime.combine(today_local, datetime.min.time(), tzinfo=tz).astimezone(timezone.utc)
+        today_start_local = _business_day_start(now_local)
+        today_start_utc = today_start_local.astimezone(timezone.utc)
         today_events = repository.get_events(today_start_utc, now_utc)
-        breakdown, hosts_by_user = report.build_breakdown(
+        # Not build_breakdown()'s calendar-day buckets: the business day starts at 04:00,
+        # so for the couple of hours after midnight "today" spans two calendar dates.
+        sessions_by_user, _hosts_by_user = report.build_user_sessions(
             today_events, tz, settings.interval_minutes, settings.pause_threshold_minutes
         )
+
+        first_seen_utc: dict[tuple[str, str], datetime] = {}
+        for evt in today_events:
+            key = (evt.domain, evt.user)
+            if key not in first_seen_utc or evt.received_at_utc < first_seen_utc[key]:
+                first_seen_utc[key] = evt.received_at_utc
+
+        office_index = {name: i for i, name in enumerate(repository.office_group_order())}
 
         rows = []
         for h in latest:
@@ -112,23 +136,35 @@ def create_app(settings: Settings | None = None) -> Flask:
             display_user = f"{h.domain}\\{h.user}" if h.domain else h.user
             is_online = h.last_seen_utc >= online_cutoff
             minutes_ago = max(0, round((now_utc - h.last_seen_utc).total_seconds() / 60))
+
+            sessions, _pauses = sessions_by_user.get(key, ([], []))
+            hours_today = round(sum((s.duration for s in sessions), timedelta()).total_seconds() / 3600, 2)
+
+            first_seen = first_seen_utc.get(key)
+            first_seen_today_local = first_seen.astimezone(tz).strftime("%H:%M") if first_seen else "—"
+
+            office_name = repository.office_group_for_host(h.host)
+
             rows.append(
                 {
                     "user": display_user,
                     "host": h.host,
+                    "office": office_name or "—",
+                    "office_sort": office_index.get(office_name, len(office_index)),
                     "online": is_online,
                     "last_seen_local": h.last_seen_utc.astimezone(tz).strftime("%H:%M"),
                     "minutes_ago": minutes_ago,
-                    "hours_today": report.daily_total_hours(breakdown, key, today_local),
+                    "first_seen_today": first_seen_today_local,
+                    "hours_today": hours_today,
                 }
             )
 
-        rows.sort(key=lambda r: (not r["online"], r["user"]))
+        rows.sort(key=lambda r: (r["office_sort"], not r["online"], r["user"]))
 
         return render_template(
             "dashboard.html",
             rows=rows,
-            today_str=today_local.strftime("%d.%m.%Y"),
+            today_str=today_start_local.strftime("%d.%m.%Y") + " (рабочий день с 04:00)",
             online_threshold_minutes=settings.online_threshold_minutes,
             generated_at=datetime.now(tz).strftime("%H:%M:%S"),
         )

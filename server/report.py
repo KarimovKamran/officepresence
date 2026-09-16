@@ -130,6 +130,43 @@ def build_breakdown(
     return breakdown, hosts_by_user
 
 
+def group_events_by_user(
+    events: list[PresenceEvent], tz: ZoneInfo
+) -> tuple[dict[tuple[str, str], list[datetime]], dict[tuple[str, str], set[str]]]:
+    """(domain, user) -> sorted heartbeat timestamps; plus hosts seen per user. Unlike
+    group_events_by_user_day(), does not bucket by calendar date — for callers that
+    already restrict `events` to exactly one logical period of their own (e.g. the
+    dashboard's "today" window, which starts at 04:00 local and so can span two calendar
+    dates for the couple of hours after midnight)."""
+    by_user: dict[tuple[str, str], list[datetime]] = {}
+    hosts_by_user: dict[tuple[str, str], set[str]] = {}
+
+    for evt in events:
+        key = (evt.domain, evt.user)
+        local_dt = evt.received_at_utc.astimezone(tz)
+        by_user.setdefault(key, []).append(local_dt)
+        hosts_by_user.setdefault(key, set()).add(evt.host)
+
+    for timestamps in by_user.values():
+        timestamps.sort()
+
+    return by_user, hosts_by_user
+
+
+def build_user_sessions(
+    events: list[PresenceEvent], tz: ZoneInfo, interval_minutes: int, pause_threshold_minutes: int
+) -> tuple[dict[tuple[str, str], tuple[list[Session], list[Pause]]], dict[tuple[str, str], set[str]]]:
+    """Like build_breakdown() but without the calendar-day bucketing — see
+    group_events_by_user() for when this is the right one to use."""
+    by_user, hosts_by_user = group_events_by_user(events, tz)
+
+    sessions_by_user: dict[tuple[str, str], tuple[list[Session], list[Pause]]] = {}
+    for key, timestamps in by_user.items():
+        sessions_by_user[key] = build_sessions(timestamps, interval_minutes, pause_threshold_minutes)
+
+    return sessions_by_user, hosts_by_user
+
+
 def daily_total_hours(breakdown: dict, key: tuple[str, str], day) -> float:
     """Total hours for one user on one day, from a breakdown produced by build_breakdown()."""
     sessions, _ = breakdown.get(key, {}).get(day, ([], []))

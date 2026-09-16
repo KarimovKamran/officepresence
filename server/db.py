@@ -36,13 +36,16 @@ class LatestHeartbeat:
 
 
 class PresenceRepository:
-    def __init__(self, db_path: str, office_host_patterns: list[str] | None = None):
+    def __init__(self, db_path: str, office_groups: dict[str, list[str]] | None = None):
         """
-        office_host_patterns: glob patterns (e.g. "WS-MSK*", "WS-DXB*", "WS-HK*") matched
-        case-insensitively against the computer name. Only computers matching one of
-        these patterns count as "office presence" — get_events()/get_latest_heartbeats()
-        (used by the summary/periods/raw-events sheets and the dashboard's "who's in the
-        office now" list) only ever return events from these hosts.
+        office_groups: named office -> list of glob patterns matched case-insensitively
+        against the computer name, e.g. {"Москва": ["WS-MSK*"], "Дубай": ["WS-DXB*"],
+        "Гонконг": ["WS-HK*"]}. Only computers matching a pattern in one of these groups
+        count as "office presence" — get_events()/get_latest_heartbeats() (used by the
+        summary/periods/raw-events sheets and the dashboard's "who's in the office now"
+        list) only ever return events from these hosts. Group names/order (dict
+        insertion order) are also what the dashboard groups and sorts by — see
+        office_group_for_host().
 
         Every other computer (a home PC over VPN, a laptop, anything not named like an
         office workstation) is still recorded in full (insert() never drops anything),
@@ -50,12 +53,16 @@ class PresenceRepository:
         "Прочая активность" sheet — never mixed into office-presence hours or the
         dashboard.
 
-        If office_host_patterns is empty (not configured), every host is treated as an
-        office host — this avoids the surprising failure mode of a cleared/misconfigured
-        setting silently hiding everyone from the dashboard.
+        If office_groups is empty (not configured), every host is treated as an office
+        host — this avoids the surprising failure mode of a cleared/misconfigured setting
+        silently hiding everyone from the dashboard (though in that case there's no named
+        group to sort/group by; office_group_for_host() returns None).
         """
         self.db_path = db_path
-        self._office_patterns = [p.lower() for p in (office_host_patterns or [])]
+        self._office_groups: dict[str, list[str]] = {
+            name: [p.lower() for p in patterns] for name, patterns in (office_groups or {}).items()
+        }
+        self._office_patterns = [p for patterns in self._office_groups.values() for p in patterns]
         directory = os.path.dirname(db_path)
         if directory:
             os.makedirs(directory, exist_ok=True)
@@ -66,6 +73,19 @@ class PresenceRepository:
             return True
         host_lower = host.lower()
         return any(fnmatch.fnmatch(host_lower, pattern) for pattern in self._office_patterns)
+
+    def office_group_for_host(self, host: str) -> str | None:
+        """Which named office (in office_groups insertion order) this host belongs to, or
+        None if it doesn't match any configured group (e.g. office_groups is empty)."""
+        host_lower = host.lower()
+        for name, patterns in self._office_groups.items():
+            if any(fnmatch.fnmatch(host_lower, pattern) for pattern in patterns):
+                return name
+        return None
+
+    def office_group_order(self) -> list[str]:
+        """Office names in the order they were configured — what the dashboard sorts by."""
+        return list(self._office_groups.keys())
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, timeout=10)
