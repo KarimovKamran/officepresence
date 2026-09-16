@@ -1,0 +1,23 @@
+[Unit]
+Description=OfficePresence UDP heartbeat listener
+After=network.target
+
+[Service]
+Type=simple
+User=officepresence
+Group=officepresence
+WorkingDirectory=/opt/officepresence
+ExecStart=/opt/officepresence/venv/bin/python -m server.listener_service --config /opt/officepresence/server/config.json
+Restart=on-failure
+RestartSec=5
+
+# Hardening — the process only ever needs to read config.json and read/write the
+# database + log paths configured there.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/officepresence /var/log/officepresence
+
+[Install]
+WantedBy=multi-user.target

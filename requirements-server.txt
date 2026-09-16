@@ -1,0 +1,5 @@
+# Install on the CentOS server (both the heartbeat listener and the web dashboard run
+# from this same environment).
+Flask>=3.1
+gunicorn>=23.0
+openpyxl>=3.1

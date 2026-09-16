@@ -1,0 +1,19 @@
+{
+  "udp_port": 5140,
+  "interval_minutes": 5,
+  "pause_threshold_minutes": 15,
+  "shared_secret": "",
+  "timezone": "Europe/Moscow",
+  "online_threshold_minutes": 10,
+
+  "database_path": "/var/lib/officepresence/presence.db",
+  "log_file": "/var/log/officepresence/listener.log",
+  "local_output_folder": "/var/lib/officepresence/reports",
+  "excluded_host_patterns": ["WS-RDP*", "WS-EX*"],
+
+  "web_host": "0.0.0.0",
+  "web_port": 8080,
+  "web_secret_key": "",
+  "admin_username": "admin",
+  "admin_password_hash": ""
+}

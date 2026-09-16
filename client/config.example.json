@@ -1,0 +1,7 @@
+{
+  "server_host": "presence-server.wsp.local",
+  "server_port": 5140,
+  "interval_minutes": 5,
+  "shared_secret": "",
+  "log_file": "C:\\ProgramData\\OfficePresence\\client.log"
+}

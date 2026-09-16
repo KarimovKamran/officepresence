@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Дашборд — OfficePresence{% endblock %}
+{% block head %}
+<meta http-equiv="refresh" content="30">
+{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>Кто сейчас в офисе</h1>
+    <p class="muted">
+        Онлайн = пакет пришёл за последние {{ online_threshold_minutes }} мин. Сегодня: {{ today_str }}.
+        Обновлено в {{ generated_at }} (страница обновляется автоматически каждые 30 секунд).
+    </p>
+</div>
+
+{% if rows %}
+<table class="data-table">
+    <thead>
+        <tr>
+            <th>Статус</th>
+            <th>Пользователь</th>
+            <th>Компьютер</th>
+            <th>Последний пакет</th>
+            <th>Часов сегодня</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for row in rows %}
+        <tr>
+            <td>
+                {% if row.online %}
+                    <span class="badge badge-online">в офисе</span>
+                {% else %}
+                    <span class="badge badge-offline">не на связи</span>
+                {% endif %}
+            </td>
+            <td>{{ row.user }}</td>
+            <td>{{ row.host }}</td>
+            <td>{{ row.last_seen_local }} ({{ row.minutes_ago }} мин назад)</td>
+            <td>{{ "%.2f"|format(row.hours_today) }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p class="muted">За последние сутки не пришло ни одного пакета — либо ещё никто не заходил, либо клиент нигде не установлен.</p>
+{% endif %}
+{% endblock %}

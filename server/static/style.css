@@ -1,0 +1,122 @@
+:root {
+    --bg: #f5f6f8;
+    --surface: #ffffff;
+    --border: #dfe3e8;
+    --text: #1f2430;
+    --muted: #6b7280;
+    --accent: #2952e3;
+    --online: #1a7f37;
+    --online-bg: #e6f6ea;
+    --offline: #9a3412;
+    --offline-bg: #fdf1e8;
+}
+
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+}
+
+.topbar {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+}
+
+.topbar-inner {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 14px 20px;
+    display: flex;
+    align-items: center;
+    gap: 24px;
+}
+
+.brand { font-weight: 700; }
+
+.topbar nav { display: flex; gap: 16px; flex: 1; }
+.topbar nav a { color: var(--muted); text-decoration: none; padding: 4px 0; }
+.topbar nav a.active, .topbar nav a:hover { color: var(--text); border-bottom: 2px solid var(--accent); }
+
+.logout-form { display: flex; align-items: center; gap: 10px; }
+.logout-form .username { color: var(--muted); font-size: 0.9em; }
+.logout-form button {
+    background: none; border: 1px solid var(--border); border-radius: 6px;
+    padding: 4px 10px; cursor: pointer; color: var(--text);
+}
+
+.container { max-width: 960px; margin: 0 auto; padding: 24px 20px 60px; }
+
+.page-header h1 { margin-bottom: 4px; }
+.muted { color: var(--muted); font-size: 0.92em; }
+
+.flash {
+    background: #fff3cd; border: 1px solid #ffe08a; border-radius: 8px;
+    padding: 10px 16px; margin-bottom: 16px;
+}
+.flash p { margin: 4px 0; }
+
+.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    margin-top: 12px;
+}
+.data-table th, .data-table td {
+    text-align: left;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.95em;
+}
+.data-table th { background: #fafbfc; font-weight: 600; }
+.data-table tr:last-child td { border-bottom: none; }
+
+.badge {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 0.85em;
+    font-weight: 600;
+}
+.badge-online { background: var(--online-bg); color: var(--online); }
+.badge-offline { background: var(--offline-bg); color: var(--offline); }
+
+.presets { display: flex; gap: 10px; margin: 16px 0; flex-wrap: wrap; }
+.presets a {
+    text-decoration: none; color: var(--text); background: var(--surface);
+    border: 1px solid var(--border); border-radius: 999px; padding: 6px 14px; font-size: 0.9em;
+}
+.presets a:hover { border-color: var(--accent); color: var(--accent); }
+
+.report-form {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 16px; display: flex; gap: 16px; align-items: end; flex-wrap: wrap;
+}
+.report-form label { display: flex; flex-direction: column; gap: 6px; font-size: 0.9em; color: var(--muted); }
+.report-form input {
+    border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font-size: 1em;
+}
+
+button[type="submit"] {
+    background: var(--accent); color: #fff; border: none; border-radius: 6px;
+    padding: 9px 18px; font-size: 0.95em; cursor: pointer;
+}
+button[type="submit"]:hover { opacity: 0.9; }
+
+.login-box {
+    max-width: 360px; margin: 80px auto; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 10px; padding: 32px;
+}
+.login-box h1 { text-align: center; margin-top: 0; }
+.login-box form { display: flex; flex-direction: column; gap: 14px; margin-top: 20px; }
+.login-box label { display: flex; flex-direction: column; gap: 6px; font-size: 0.9em; color: var(--muted); }
+.login-box input {
+    border: 1px solid var(--border); border-radius: 6px; padding: 9px 10px; font-size: 1em;
+}
+
+h2 { margin-top: 32px; }

@@ -1,0 +1,9 @@
+config.json
+*.db
+*.db-*
+*.bak-*
+__pycache__/
+*.pyc
+venv/
+.venv/
+*.log

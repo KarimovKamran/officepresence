@@ -1,0 +1,3 @@
+# Install on Windows workstations running client_agent.py (skip this entirely if
+# deploying the PyInstaller-frozen .exe instead — it's bundled in).
+pywin32>=306
