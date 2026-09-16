@@ -31,7 +31,7 @@ class Settings:
     database_path: str
     log_file: Optional[str]
     local_output_folder: str  # where reports generated from the web UI/CLI are saved
-    excluded_host_patterns: list  # glob patterns (e.g. "WS-RDP*"); matching hosts are hidden from reports/dashboard
+    office_host_patterns: list  # glob patterns (e.g. "WS-MSK*"); only matching hosts count as office presence
 
     # Web dashboard
     web_host: str
@@ -58,7 +58,7 @@ def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
         database_path=raw["database_path"],
         log_file=raw.get("log_file"),
         local_output_folder=raw["local_output_folder"],
-        excluded_host_patterns=list(raw.get("excluded_host_patterns", [])),
+        office_host_patterns=list(raw.get("office_host_patterns", [])),
         web_host=raw.get("web_host", "0.0.0.0"),
         web_port=int(raw.get("web_port", 8080)),
         web_secret_key=web_secret_key,

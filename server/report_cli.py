@@ -63,9 +63,11 @@ def main() -> None:
 
     output_dir = args.output_dir or settings.local_output_folder
 
-    repository = PresenceRepository(settings.database_path, excluded_host_patterns=settings.excluded_host_patterns)
+    repository = PresenceRepository(settings.database_path, office_host_patterns=settings.office_host_patterns)
     events = repository.get_events(period_start_utc, period_end_utc)
-    print(f"Найдено событий за период: {len(events)}")
+    other_events = repository.get_other_activity_events(period_start_utc, period_end_utc)
+    print(f"Найдено событий за период (офисные компьютеры): {len(events)}")
+    print(f"Найдено событий за период (прочая активность): {len(other_events)}")
 
     local_path = report.generate_report(
         events,
@@ -75,6 +77,7 @@ def main() -> None:
         settings.pause_threshold_minutes,
         settings.timezone,
         output_dir,
+        other_events=other_events,
     )
     print(f"Отчёт сохранён: {local_path}")
 

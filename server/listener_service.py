@@ -50,7 +50,7 @@ def main() -> None:
 
     settings = load_settings(args.config)
     logger = setup_logging(settings.log_file)
-    repository = PresenceRepository(settings.database_path, excluded_host_patterns=settings.excluded_host_patterns)
+    repository = PresenceRepository(settings.database_path, office_host_patterns=settings.office_host_patterns)
 
     stop_event = threading.Event()
 

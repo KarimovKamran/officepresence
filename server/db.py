@@ -36,27 +36,36 @@ class LatestHeartbeat:
 
 
 class PresenceRepository:
-    def __init__(self, db_path: str, excluded_host_patterns: list[str] | None = None):
+    def __init__(self, db_path: str, office_host_patterns: list[str] | None = None):
         """
-        excluded_host_patterns: glob patterns (e.g. "WS-RDP*", "WS-EX*") matched
-        case-insensitively against the computer name. Matching events are still
-        recorded (insert() ignores this — nothing is dropped from the raw log), but
-        never returned by get_events()/get_latest_heartbeats(), so they're invisible
-        to reports and the dashboard alike. Typically these are terminal-server/
-        Exchange-type boxes that many people remote into — logging into one doesn't
-        mean that person is physically in the office, so counting it as "presence"
-        would be actively misleading.
+        office_host_patterns: glob patterns (e.g. "WS-MSK*", "WS-DXB*", "WS-HK*") matched
+        case-insensitively against the computer name. Only computers matching one of
+        these patterns count as "office presence" — get_events()/get_latest_heartbeats()
+        (used by the summary/periods/raw-events sheets and the dashboard's "who's in the
+        office now" list) only ever return events from these hosts.
+
+        Every other computer (a home PC over VPN, a laptop, anything not named like an
+        office workstation) is still recorded in full (insert() never drops anything),
+        but is only surfaced through get_other_activity_events() — the report's separate
+        "Прочая активность" sheet — never mixed into office-presence hours or the
+        dashboard.
+
+        If office_host_patterns is empty (not configured), every host is treated as an
+        office host — this avoids the surprising failure mode of a cleared/misconfigured
+        setting silently hiding everyone from the dashboard.
         """
         self.db_path = db_path
-        self._excluded_patterns = [p.lower() for p in (excluded_host_patterns or [])]
+        self._office_patterns = [p.lower() for p in (office_host_patterns or [])]
         directory = os.path.dirname(db_path)
         if directory:
             os.makedirs(directory, exist_ok=True)
         self._initialize()
 
-    def _is_excluded_host(self, host: str) -> bool:
+    def _is_office_host(self, host: str) -> bool:
+        if not self._office_patterns:
+            return True
         host_lower = host.lower()
-        return any(fnmatch.fnmatch(host_lower, pattern) for pattern in self._excluded_patterns)
+        return any(fnmatch.fnmatch(host_lower, pattern) for pattern in self._office_patterns)
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, timeout=10)
@@ -93,7 +102,7 @@ class PresenceRepository:
                 (received_at_utc.isoformat(), domain, user, host, source_ip),
             )
 
-    def get_events(self, from_utc_inclusive: datetime, to_utc_exclusive: datetime) -> list[PresenceEvent]:
+    def _query_events(self, from_utc_inclusive: datetime, to_utc_exclusive: datetime, want_office: bool) -> list[PresenceEvent]:
         with self._connect() as conn:
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
@@ -106,7 +115,7 @@ class PresenceRepository:
 
         events = []
         for row in rows:
-            if self._is_excluded_host(row["host_name"]):
+            if self._is_office_host(row["host_name"]) != want_office:
                 continue
             events.append(
                 PresenceEvent(
@@ -120,13 +129,23 @@ class PresenceRepository:
             )
         return events
 
+    def get_events(self, from_utc_inclusive: datetime, to_utc_exclusive: datetime) -> list[PresenceEvent]:
+        """Events from office computers only (matching office_host_patterns) — this is
+        what presence hours, the summary/periods sheets and the dashboard are built from."""
+        return self._query_events(from_utc_inclusive, to_utc_exclusive, want_office=True)
+
+    def get_other_activity_events(self, from_utc_inclusive: datetime, to_utc_exclusive: datetime) -> list[PresenceEvent]:
+        """Events from everything NOT matching office_host_patterns — feeds the report's
+        separate "Прочая активность" sheet. Never counted as office presence."""
+        return self._query_events(from_utc_inclusive, to_utc_exclusive, want_office=False)
+
     def get_latest_heartbeats(self, since_utc: datetime) -> list[LatestHeartbeat]:
         """
-        The most recent heartbeat for each (domain, user) seen since `since_utc` —
-        used by the dashboard's "who's in the office right now" view. Bounding by
-        `since_utc` keeps this cheap regardless of how much history the database has
-        accumulated (pass e.g. "last 24h" — anyone whose last heartbeat is older than
-        that is obviously not currently in the office anyway).
+        The most recent heartbeat for each (domain, user) seen since `since_utc`, from
+        office computers only — used by the dashboard's "who's in the office right now"
+        view. Bounding by `since_utc` keeps this cheap regardless of how much history the
+        database has accumulated (pass e.g. "last 24h" — anyone whose last heartbeat is
+        older than that is obviously not currently in the office anyway).
         """
         with self._connect() as conn:
             conn.row_factory = sqlite3.Row
@@ -140,7 +159,7 @@ class PresenceRepository:
 
         latest: dict[tuple[str, str], LatestHeartbeat] = {}
         for row in rows:
-            if self._is_excluded_host(row["host_name"]):
+            if not self._is_office_host(row["host_name"]):
                 continue
             key = (row["domain"], row["user_name"])
             latest[key] = LatestHeartbeat(

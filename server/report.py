@@ -156,8 +156,20 @@ def generate_report(
     pause_threshold_minutes: int,
     timezone_name: str,
     output_folder: str,
+    other_events: list[PresenceEvent] | None = None,
 ) -> str:
-    """Builds the workbook and saves it under output_folder. Returns the saved file's full path."""
+    """
+    Builds the workbook and saves it under output_folder. Returns the saved file's full path.
+
+    `events` must already be restricted to office computers (see PresenceRepository.get_events) —
+    this is what "Итоги"/"Периоды"/"Все события" and the office-presence hours are built from.
+
+    `other_events` (optional) are events from everything else — computers not matching
+    office_host_patterns (see PresenceRepository.get_other_activity_events). When given
+    (even an empty list), an extra "Прочая активность" sheet is added so that activity is
+    visible without ever being counted as office presence. Pass None to omit the sheet
+    entirely (e.g. for callers that don't distinguish office/other at all).
+    """
     tz = ZoneInfo(timezone_name)
     days = _enumerate_local_days(period_start_utc, period_end_utc, tz)
     breakdown, hosts_by_user = build_breakdown(events, tz, interval_minutes, pause_threshold_minutes)
@@ -170,6 +182,8 @@ def generate_report(
     _build_summary_sheet(workbook, days, breakdown, hosts_by_user)
     _build_periods_sheet(workbook, breakdown)
     _build_raw_events_sheet(workbook, events, tz)
+    if other_events is not None:
+        _build_other_activity_sheet(workbook, other_events, tz, days, interval_minutes, pause_threshold_minutes)
 
     workbook.save(full_path)
     return full_path
@@ -255,4 +269,58 @@ def _build_raw_events_sheet(workbook: Workbook, events: list[PresenceEvent], tz:
         sheet.append([local_dt.strftime("%Y-%m-%d %H:%M:%S"), evt.domain, evt.user, evt.host, evt.source_ip])
 
     sheet.freeze_panes = "A2"
+    _autosize(sheet)
+
+
+def _build_other_activity_sheet(
+    workbook: Workbook,
+    other_events: list[PresenceEvent],
+    tz: ZoneInfo,
+    days: list,
+    interval_minutes: int,
+    pause_threshold_minutes: int,
+) -> None:
+    """
+    Everything seen from computers NOT matching office_host_patterns — kept entirely
+    separate from office-presence hours (a different sheet, never merged into "Итоги"),
+    but still visible so nothing simply disappears. Same session/pause reconstruction as
+    the office sheets is reused just to give per-day activity totals; these numbers are
+    activity-on-that-computer, not "presence in the office".
+    """
+    sheet = workbook.create_sheet("Прочая активность")
+    sheet.append(["Компьютеры, не входящие в список офисных — не считаются присутствием в офисе, показаны здесь справочно."])
+    sheet.append([])
+
+    if not other_events:
+        sheet.append(["За выбранный период активности на прочих компьютерах не было."])
+        _autosize(sheet)
+        return
+
+    breakdown, hosts_by_user = build_breakdown(other_events, tz, interval_minutes, pause_threshold_minutes)
+
+    headers = ["Пользователь", "Компьютер(ы)"] + [d.strftime("%d.%m (%a)") for d in days] + ["Итого за период, ч"]
+    sheet.append(headers)
+    for cell in sheet[sheet.max_row]:
+        cell.font = Font(bold=True)
+
+    for key in sorted(breakdown.keys(), key=lambda k: (k[0], k[1])):
+        row = [_display_user(key), ", ".join(sorted(hosts_by_user.get(key, [])))]
+        period_total = 0.0
+        for day in days:
+            day_total = daily_total_hours(breakdown, key, day)
+            period_total += day_total
+            row.append(day_total)
+        row.append(round(period_total, 2))
+        sheet.append(row)
+
+    sheet.append([])
+    sheet.append(["Все события (прочие компьютеры)"])
+    sheet.append(["Дата/время (локально)", "Домен", "Пользователь", "Компьютер", "IP-адрес источника"])
+    for cell in sheet[sheet.max_row]:
+        cell.font = Font(bold=True)
+
+    for evt in sorted(other_events, key=lambda e: e.received_at_utc):
+        local_dt = evt.received_at_utc.astimezone(tz)
+        sheet.append([local_dt.strftime("%Y-%m-%d %H:%M:%S"), evt.domain, evt.user, evt.host, evt.source_ip])
+
     _autosize(sheet)
