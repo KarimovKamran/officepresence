@@ -11,7 +11,10 @@
 {% if session.get('logged_in') %}
 <header class="topbar">
     <div class="topbar-inner">
-        <span class="brand">OfficePresence</span>
+        <span class="brand">
+            <img src="{{ url_for('static', filename='brand.gif') }}" alt="" class="brand-icon">
+            OfficePresence
+        </span>
         <nav>
             <a href="{{ url_for('dashboard') }}" class="{{ 'active' if request.endpoint == 'dashboard' else '' }}">Дашборд</a>
             <a href="{{ url_for('reports_page') }}" class="{{ 'active' if request.endpoint in ('reports_page', 'generate_report_route') else '' }}">Отчёты</a>

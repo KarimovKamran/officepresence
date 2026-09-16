@@ -34,7 +34,14 @@ body {
     gap: 24px;
 }
 
-.brand { font-weight: 700; }
+.brand { font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.brand-icon {
+    height: 36px;
+    width: auto; /* keeps the gif's own aspect ratio — never stretched/squashed */
+    max-width: none;
+    border-radius: 4px;
+    flex-shrink: 0;
+}
 
 .topbar nav { display: flex; gap: 16px; flex: 1; }
 .topbar nav a { color: var(--muted); text-decoration: none; padding: 4px 0; }
