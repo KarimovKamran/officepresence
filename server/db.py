@@ -161,9 +161,13 @@ class PresenceRepository:
 
     def get_latest_heartbeats(self, since_utc: datetime) -> list[LatestHeartbeat]:
         """
-        The most recent heartbeat for each (domain, user) seen since `since_utc`, from
-        office computers only — used by the dashboard's "who's in the office right now"
-        view. Bounding by `since_utc` keeps this cheap regardless of how much history the
+        The most recent heartbeat for each (domain, user, office) seen since `since_utc`,
+        from office computers only — used by the dashboard's "who's in the office right
+        now" view. Keyed by office as well as user (not just (domain, user)) so that
+        someone who happens to show up in two offices the same day (business travel, a
+        shared/VPN'd-in account) gets a row for each office instead of one silently
+        overwriting the other with whichever heartbeat happens to be more recent.
+        Bounding by `since_utc` keeps this cheap regardless of how much history the
         database has accumulated (pass e.g. "last 24h" — anyone whose last heartbeat is
         older than that is obviously not currently in the office anyway).
         """
@@ -177,11 +181,11 @@ class PresenceRepository:
                 (since_utc.isoformat(),),
             ).fetchall()
 
-        latest: dict[tuple[str, str], LatestHeartbeat] = {}
+        latest: dict[tuple[str, str, str | None], LatestHeartbeat] = {}
         for row in rows:
             if not self._is_office_host(row["host_name"]):
                 continue
-            key = (row["domain"], row["user_name"])
+            key = (row["domain"], row["user_name"], self.office_group_for_host(row["host_name"]))
             latest[key] = LatestHeartbeat(
                 domain=row["domain"],
                 user=row["user_name"],

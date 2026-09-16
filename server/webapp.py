@@ -118,13 +118,19 @@ def create_app(settings: Settings | None = None) -> Flask:
         today_events = repository.get_events(today_start_utc, now_utc)
         # Not build_breakdown()'s calendar-day buckets: the business day starts at 04:00,
         # so for the couple of hours after midnight "today" spans two calendar dates.
+        # office_lookup keys sessions per (domain, user, office) so a same-day appearance
+        # in two different offices is never blended into one continuous-looking block.
         sessions_by_user, _hosts_by_user = report.build_user_sessions(
-            today_events, tz, settings.interval_minutes, settings.pause_threshold_minutes
+            today_events,
+            tz,
+            settings.interval_minutes,
+            settings.pause_threshold_minutes,
+            office_lookup=repository.office_group_for_host,
         )
 
-        first_seen_utc: dict[tuple[str, str], datetime] = {}
+        first_seen_utc: dict[tuple, datetime] = {}
         for evt in today_events:
-            key = (evt.domain, evt.user)
+            key = (evt.domain, evt.user, repository.office_group_for_host(evt.host))
             if key not in first_seen_utc or evt.received_at_utc < first_seen_utc[key]:
                 first_seen_utc[key] = evt.received_at_utc
 
@@ -132,7 +138,8 @@ def create_app(settings: Settings | None = None) -> Flask:
 
         rows = []
         for h in latest:
-            key = (h.domain, h.user)
+            office_name = repository.office_group_for_host(h.host)
+            key = (h.domain, h.user, office_name)
             display_user = f"{h.domain}\\{h.user}" if h.domain else h.user
             is_online = h.last_seen_utc >= online_cutoff
             minutes_ago = max(0, round((now_utc - h.last_seen_utc).total_seconds() / 60))
@@ -142,8 +149,6 @@ def create_app(settings: Settings | None = None) -> Flask:
 
             first_seen = first_seen_utc.get(key)
             first_seen_today_local = first_seen.astimezone(tz).strftime("%H:%M") if first_seen else "—"
-
-            office_name = repository.office_group_for_host(h.host)
 
             rows.append(
                 {
@@ -230,6 +235,8 @@ def create_app(settings: Settings | None = None) -> Flask:
             settings.timezone,
             settings.local_output_folder,
             other_events=other_events,
+            office_lookup=repository.office_group_for_host,
+            office_order=repository.office_group_order(),
         )
 
         return send_file(local_path, as_attachment=True, download_name=Path(local_path).name)

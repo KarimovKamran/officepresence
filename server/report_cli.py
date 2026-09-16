@@ -78,6 +78,8 @@ def main() -> None:
         settings.timezone,
         output_dir,
         other_events=other_events,
+        office_lookup=repository.office_group_for_host,
+        office_order=repository.office_group_order(),
     )
     print(f"Отчёт сохранён: {local_path}")
 
