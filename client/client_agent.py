@@ -9,9 +9,15 @@ the "is this person in the office right now" signal the server relies on. A fail
 send is therefore the normal, expected case when someone is working from home — never
 treated as an error.
 
-Meant to be run under a service wrapper (NSSM or Task Scheduler) so it starts at boot
-and restarts if it ever dies — see deploy/install-client.ps1. Can also just be run
-directly (`python client_agent.py`) for testing.
+Runs as a plain (non-service) process inside the interactively logged-on user's own
+desktop session — e.g. a Startup-folder shortcut, a GPO logon script, or a per-user
+Scheduled Task set to "run only when the user is logged on" (NOT "run whether user is
+logged on or not", which would run it as a service-like LocalSystem/hidden session
+instead). This matters beyond just deployment convenience: idle_detection.py's
+GetLastInputInfo() call only reports meaningful idle time when called from inside the
+user's own desktop session — from a Session-0 service it would return garbage/zero, so
+idle time would never be detected. Can also just be run directly
+(`python client_agent.py`) for testing.
 """
 from __future__ import annotations
 
@@ -27,6 +33,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from common.packet import PresencePacket, encode  # noqa: E402
+from client.idle_detection import get_idle_seconds  # noqa: E402
 from client.wts_sessions import get_active_interactive_users  # noqa: E402
 
 if getattr(sys, "frozen", False):
@@ -65,6 +72,22 @@ def setup_logging(log_file: str | None) -> logging.Logger:
 
 
 def send_heartbeats(sock: socket.socket, config: dict, logger: logging.Logger) -> None:
+    # Idle time (no keyboard/mouse input) is never counted as presence — see
+    # idle_detection.py. A value of 0 (or missing) disables this check entirely,
+    # matching the old always-send behavior. Skipping the tick entirely (rather than
+    # sending a special "idle" packet) is deliberate: the server already knows how to
+    # treat a missing heartbeat as either a short pause (< pause_threshold_minutes) or
+    # the end of a session — no server-side changes were needed to support this.
+    idle_threshold_minutes = float(config.get("idle_threshold_minutes", 5) or 0)
+    if idle_threshold_minutes > 0:
+        idle_seconds = get_idle_seconds()
+        if idle_seconds >= idle_threshold_minutes * 60:
+            logger.debug(
+                "Idle for %.0f min (>= %.0f min threshold) — skipping heartbeat this tick.",
+                idle_seconds / 60, idle_threshold_minutes,
+            )
+            return
+
     users = get_active_interactive_users()
     if not users:
         logger.debug("No interactively logged-on user detected; nothing to send this tick.")

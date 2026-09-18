@@ -3,5 +3,6 @@
   "server_port": 5140,
   "interval_minutes": 5,
   "shared_secret": "",
+  "idle_threshold_minutes": 5,
   "log_file": "C:\\ProgramData\\OfficePresence\\client.log"
 }

@@ -10,11 +10,13 @@ read concurrently while the listener is writing.
 from __future__ import annotations
 
 import fnmatch
+import ipaddress
 import os
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 
 @dataclass
@@ -32,60 +34,147 @@ class LatestHeartbeat:
     domain: str
     user: str
     host: str
+    source_ip: str
     last_seen_utc: datetime  # timezone-aware, UTC
 
 
 class PresenceRepository:
-    def __init__(self, db_path: str, office_groups: dict[str, list[str]] | None = None):
+    def __init__(
+        self,
+        db_path: str,
+        office_groups: dict[str, dict] | None = None,
+        default_timezone: str = "UTC",
+    ):
         """
-        office_groups: named office -> list of glob patterns matched case-insensitively
-        against the computer name, e.g. {"Москва": ["WS-MSK*"], "Дубай": ["WS-DXB*"],
-        "Гонконг": ["WS-HK*"]}. Only computers matching a pattern in one of these groups
-        count as "office presence" — get_events()/get_latest_heartbeats() (used by the
-        summary/periods/raw-events sheets and the dashboard's "who's in the office now"
-        list) only ever return events from these hosts. Group names/order (dict
+        office_groups: named office -> {"networks": [CIDR strings...], "timezone": IANA
+        name, "remote_hostname_patterns": [fnmatch patterns...]}, e.g. {"Москва":
+        {"networks": ["10.77.2.0/24"], "timezone": "Europe/Moscow",
+        "remote_hostname_patterns": ["ws-msk*"]}, "Дубай": {"networks":
+        ["10.255.254.0/24"], "timezone": "Asia/Dubai", "remote_hostname_patterns":
+        ["ws-dxb*"]}, "Гонконг": {"networks": ["10.254.254.0/24"], "timezone":
+        "Asia/Hong_Kong", "remote_hostname_patterns": ["ws-hk*"]}}. A computer's office is
+        decided by which network its UDP packets actually arrive FROM (`source_ip`, the
+        sender address the OS socket sees — not anything the client claims about itself),
+        never by its computer name. Only computers whose source IP falls in one of these
+        networks count as "office presence" — get_events()/get_latest_heartbeats() (used
+        by the summary/periods/raw-events sheets and the dashboard's "who's in the office
+        now" list) only ever return events from these IPs. Group names/order (dict
         insertion order) are also what the dashboard groups and sorts by — see
-        office_group_for_host().
+        office_group_for_ip(). An IP can only ever belong to the first group (in this
+        order) whose network contains it — this only matters if two offices' networks are
+        configured to overlap, which shouldn't normally happen.
 
-        Every other computer (a home PC over VPN, a laptop, anything not named like an
-        office workstation) is still recorded in full (insert() never drops anything),
-        but is only surfaced through get_other_activity_events() — the report's separate
-        "Прочая активность" sheet — never mixed into office-presence hours or the
-        dashboard.
+        Each group's own `timezone` is what dashboard/report times for its computers are
+        displayed in (see timezone_for_ip()) — not one company-wide timezone.
+        `default_timezone` is the fallback used for anything that doesn't match any
+        office group (typically the same as the top-level `timezone` setting).
 
-        If office_groups is empty (not configured), every host is treated as an office
-        host — this avoids the surprising failure mode of a cleared/misconfigured setting
-        silently hiding everyone from the dashboard (though in that case there's no named
-        group to sort/group by; office_group_for_host() returns None).
+        Now that the server can be reached from outside the office networks (people
+        working from home/on the road), a computer whose source IP is NOT in any office
+        network is further split in two: if its hostname matches one of an office's
+        `remote_hostname_patterns` (case-insensitive fnmatch, e.g. a known WSP laptop
+        "WS-MSK-014" matching Moscow's "ws-msk*"), it counts as that office's REMOTE work
+        — see get_remote_events()/get_latest_remote_heartbeats(), its own "Удалёнка"
+        sheet/table, never mixed into office-presence hours. Everything else (an
+        unrecognized device — a guest PC, an RDP/Exchange server, an unmanaged VPN
+        client) is still recorded in full (insert() never drops anything), but only
+        surfaced through get_other_activity_events() — the report's separate "Прочая
+        активность" sheet.
+
+        If office_groups has no networks configured at all (not configured), every IP is
+        treated as an office IP — this avoids the surprising failure mode of a
+        cleared/misconfigured setting silently hiding everyone from the dashboard (though
+        in that case there's no named group to sort/group by; office_group_for_ip()
+        returns None, and everything displays in `default_timezone`).
         """
         self.db_path = db_path
-        self._office_groups: dict[str, list[str]] = {
-            name: [p.lower() for p in patterns] for name, patterns in (office_groups or {}).items()
+        self._office_groups: dict[str, dict] = {
+            name: {
+                "networks": [ipaddress.ip_network(n, strict=False) for n in group.get("networks", [])],
+                "timezone": group.get("timezone") or default_timezone,
+                "remote_hostname_patterns": list(group.get("remote_hostname_patterns", [])),
+            }
+            for name, group in (office_groups or {}).items()
         }
-        self._office_patterns = [p for patterns in self._office_groups.values() for p in patterns]
+        self._office_networks = [n for group in self._office_groups.values() for n in group["networks"]]
+        self._default_timezone = default_timezone
         directory = os.path.dirname(db_path)
         if directory:
             os.makedirs(directory, exist_ok=True)
         self._initialize()
 
-    def _is_office_host(self, host: str) -> bool:
-        if not self._office_patterns:
+    def _is_office_ip(self, source_ip: str) -> bool:
+        if not self._office_networks:
             return True
-        host_lower = host.lower()
-        return any(fnmatch.fnmatch(host_lower, pattern) for pattern in self._office_patterns)
+        try:
+            addr = ipaddress.ip_address(source_ip)
+        except ValueError:
+            return False
+        return any(addr in network for network in self._office_networks)
 
-    def office_group_for_host(self, host: str) -> str | None:
-        """Which named office (in office_groups insertion order) this host belongs to, or
-        None if it doesn't match any configured group (e.g. office_groups is empty)."""
-        host_lower = host.lower()
-        for name, patterns in self._office_groups.items():
-            if any(fnmatch.fnmatch(host_lower, pattern) for pattern in patterns):
+    def remote_home_office_for_host(self, host: str) -> str | None:
+        """Which office's `remote_hostname_patterns` this computer NAME matches
+        (case-insensitive fnmatch), in office_groups order — first match wins. This is
+        only ever consulted for a computer whose source IP is OUTSIDE every office
+        network (an office-subnet computer is always classified by IP, never by name —
+        see _category_for()): it recognizes a known WSP laptop working from home or on
+        the road, e.g. "WS-MSK-014" matching Moscow's "ws-msk*". Returns None if the name
+        doesn't match any configured pattern — an unrecognized device is never guessed
+        at, it just stays "Прочая активность"."""
+        host_lower = (host or "").lower()
+        for name, group in self._office_groups.items():
+            if any(fnmatch.fnmatch(host_lower, pattern.lower()) for pattern in group["remote_hostname_patterns"]):
+                return name
+        return None
+
+    def remote_timezone_for_host(self, host: str) -> ZoneInfo:
+        """The timezone a remote computer's events should be displayed in — its home
+        office's own timezone (decided by hostname, see remote_home_office_for_host()),
+        or `default_timezone` if the hostname doesn't match any office's patterns."""
+        return ZoneInfo(self.office_timezone(self.remote_home_office_for_host(host)))
+
+    def _category_for(self, source_ip: str, host: str) -> str:
+        """"office" (source IP inside a configured office network — always wins,
+        regardless of hostname) / "remote" (outside every office network, but the
+        hostname matches a recognized office's remote_hostname_patterns — a known WSP
+        laptop working off-site) / "other" (neither — an unrecognized device)."""
+        if self._is_office_ip(source_ip):
+            return "office"
+        if self.remote_home_office_for_host(host) is not None:
+            return "remote"
+        return "other"
+
+    def office_group_for_ip(self, source_ip: str) -> str | None:
+        """Which named office (in office_groups insertion order) this source IP belongs
+        to, or None if it doesn't fall in any configured office network (e.g.
+        office_groups is empty, or the IP is unparseable)."""
+        try:
+            addr = ipaddress.ip_address(source_ip)
+        except ValueError:
+            return None
+        for name, group in self._office_groups.items():
+            if any(addr in network for network in group["networks"]):
                 return name
         return None
 
     def office_group_order(self) -> list[str]:
         """Office names in the order they were configured — what the dashboard sorts by."""
         return list(self._office_groups.keys())
+
+    def office_timezone(self, office_name: str | None) -> str:
+        """The IANA timezone name configured for a given office, or the fallback
+        `default_timezone` if office_name is None or unknown."""
+        if office_name is not None and office_name in self._office_groups:
+            return self._office_groups[office_name]["timezone"]
+        return self._default_timezone
+
+    def timezone_for_ip(self, source_ip: str) -> ZoneInfo:
+        """The timezone a given computer's events should be displayed in — its office's
+        own timezone (decided by source IP), or `default_timezone` if the IP doesn't
+        belong to any office (e.g. a "Прочая активность" host). This is the single place
+        report.py and webapp.py go to convert a UTC timestamp to the right local time for
+        that computer."""
+        return ZoneInfo(self.office_timezone(self.office_group_for_ip(source_ip)))
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, timeout=10)
@@ -122,7 +211,9 @@ class PresenceRepository:
                 (received_at_utc.isoformat(), domain, user, host, source_ip),
             )
 
-    def _query_events(self, from_utc_inclusive: datetime, to_utc_exclusive: datetime, want_office: bool) -> list[PresenceEvent]:
+    def _query_events(
+        self, from_utc_inclusive: datetime, to_utc_exclusive: datetime, want_category: str
+    ) -> list[PresenceEvent]:
         with self._connect() as conn:
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
@@ -135,7 +226,7 @@ class PresenceRepository:
 
         events = []
         for row in rows:
-            if self._is_office_host(row["host_name"]) != want_office:
+            if self._category_for(row["source_ip"], row["host_name"]) != want_category:
                 continue
             events.append(
                 PresenceEvent(
@@ -150,14 +241,55 @@ class PresenceRepository:
         return events
 
     def get_events(self, from_utc_inclusive: datetime, to_utc_exclusive: datetime) -> list[PresenceEvent]:
-        """Events from office computers only (matching office_host_patterns) — this is
-        what presence hours, the summary/periods sheets and the dashboard are built from."""
-        return self._query_events(from_utc_inclusive, to_utc_exclusive, want_office=True)
+        """Events from office computers only (source IP inside a configured office_groups
+        network) — this is what presence hours, the summary/periods sheets and the
+        dashboard are built from."""
+        return self._query_events(from_utc_inclusive, to_utc_exclusive, want_category="office")
+
+    def get_remote_events(self, from_utc_inclusive: datetime, to_utc_exclusive: datetime) -> list[PresenceEvent]:
+        """Events from computers recognized as WSP laptops (hostname matches some
+        office's remote_hostname_patterns) seen from OUTSIDE that office's — or any —
+        network, i.e. working remotely (from home, on the road). Feeds the report's
+        "Удалёнка" sheet and the dashboard's remote table. Never counted as office
+        presence."""
+        return self._query_events(from_utc_inclusive, to_utc_exclusive, want_category="remote")
 
     def get_other_activity_events(self, from_utc_inclusive: datetime, to_utc_exclusive: datetime) -> list[PresenceEvent]:
-        """Events from everything NOT matching office_host_patterns — feeds the report's
-        separate "Прочая активность" sheet. Never counted as office presence."""
-        return self._query_events(from_utc_inclusive, to_utc_exclusive, want_office=False)
+        """Events from everything else — source IP outside every office_groups network
+        AND hostname not recognized as any office's remote pattern — feeds the report's
+        separate "Прочая активность" sheet. Never counted as office presence or as
+        remote work."""
+        return self._query_events(from_utc_inclusive, to_utc_exclusive, want_category="other")
+
+    def _latest_heartbeats_for_category(self, since_utc: datetime, category: str) -> list[LatestHeartbeat]:
+        with self._connect() as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                "SELECT domain, user_name, host_name, source_ip, received_at_utc "
+                "FROM presence_events "
+                "WHERE received_at_utc >= ? "
+                "ORDER BY received_at_utc ASC",
+                (since_utc.isoformat(),),
+            ).fetchall()
+
+        latest: dict[tuple[str, str, str | None], LatestHeartbeat] = {}
+        for row in rows:
+            if self._category_for(row["source_ip"], row["host_name"]) != category:
+                continue
+            group_key = (
+                self.office_group_for_ip(row["source_ip"])
+                if category == "office"
+                else self.remote_home_office_for_host(row["host_name"])
+            )
+            key = (row["domain"], row["user_name"], group_key)
+            latest[key] = LatestHeartbeat(
+                domain=row["domain"],
+                user=row["user_name"],
+                host=row["host_name"],
+                source_ip=row["source_ip"],
+                last_seen_utc=datetime.fromisoformat(row["received_at_utc"]),
+            )
+        return sorted(latest.values(), key=lambda h: h.last_seen_utc, reverse=True)
 
     def get_latest_heartbeats(self, since_utc: datetime) -> list[LatestHeartbeat]:
         """
@@ -171,25 +303,11 @@ class PresenceRepository:
         database has accumulated (pass e.g. "last 24h" — anyone whose last heartbeat is
         older than that is obviously not currently in the office anyway).
         """
-        with self._connect() as conn:
-            conn.row_factory = sqlite3.Row
-            rows = conn.execute(
-                "SELECT domain, user_name, host_name, received_at_utc "
-                "FROM presence_events "
-                "WHERE received_at_utc >= ? "
-                "ORDER BY received_at_utc ASC",
-                (since_utc.isoformat(),),
-            ).fetchall()
+        return self._latest_heartbeats_for_category(since_utc, "office")
 
-        latest: dict[tuple[str, str, str | None], LatestHeartbeat] = {}
-        for row in rows:
-            if not self._is_office_host(row["host_name"]):
-                continue
-            key = (row["domain"], row["user_name"], self.office_group_for_host(row["host_name"]))
-            latest[key] = LatestHeartbeat(
-                domain=row["domain"],
-                user=row["user_name"],
-                host=row["host_name"],
-                last_seen_utc=datetime.fromisoformat(row["received_at_utc"]),
-            )
-        return sorted(latest.values(), key=lambda h: h.last_seen_utc, reverse=True)
+    def get_latest_remote_heartbeats(self, since_utc: datetime) -> list[LatestHeartbeat]:
+        """Same idea as get_latest_heartbeats(), but for the remote category — the most
+        recent heartbeat for each (domain, user, home_office) seen since `since_utc`,
+        from computers recognized as working remotely (see get_remote_events()). Feeds
+        the dashboard's "Удалёнка" table."""
+        return self._latest_heartbeats_for_category(since_utc, "remote")

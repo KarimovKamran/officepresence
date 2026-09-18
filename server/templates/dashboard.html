@@ -7,17 +7,19 @@
 <div class="page-header">
     <h1>Кто сейчас в офисе</h1>
     <p class="muted">
-        Онлайн = пакет пришёл за последние {{ online_threshold_minutes }} мин. Сегодня: {{ today_str }}.
+        Время показано по местному времени офиса каждого компьютера (для удалённой работы — по времени
+        домашнего офиса компьютера). Рабочий день начинается в 04:00 по этому местному времени.
+        Онлайн = пакет пришёл за последние {{ online_threshold_minutes }} мин.
         Обновлено в {{ generated_at }} (страница обновляется автоматически каждые 30 секунд).
     </p>
 </div>
 
-{% if rows %}
+{% macro presence_table(rows, extra_column=None) %}
 <table class="data-table">
     <thead>
         <tr>
             <th>Статус</th>
-            <th>Офис</th>
+            {% if extra_column %}<th>{{ extra_column }}</th>{% endif %}
             <th>Пользователь</th>
             <th>Компьютер</th>
             <th>Первый пакет сегодня</th>
@@ -30,12 +32,12 @@
         <tr>
             <td>
                 {% if row.online %}
-                    <span class="badge badge-online">в офисе</span>
+                    <span class="badge badge-online">в сети</span>
                 {% else %}
                     <span class="badge badge-offline">не на связи</span>
                 {% endif %}
             </td>
-            <td>{{ row.office }}</td>
+            {% if extra_column %}<td>{{ row.home_office }}</td>{% endif %}
             <td>{{ row.user }}</td>
             <td>{{ row.host }}</td>
             <td>{{ row.first_seen_today }}</td>
@@ -45,7 +47,25 @@
         {% endfor %}
     </tbody>
 </table>
+{% endmacro %}
+
+{% if office_tables %}
+    {% for table in office_tables %}
+    <h2>{{ table.name or "Офис не определён" }}</h2>
+    {% if table.rows %}
+        {{ presence_table(table.rows) }}
+    {% else %}
+        <p class="muted">Сейчас никого нет на связи из этого офиса.</p>
+    {% endif %}
+    {% endfor %}
 {% else %}
-<p class="muted">За последние сутки не пришло ни одного пакета — либо ещё никто не заходил, либо клиент нигде не установлен.</p>
+<p class="muted">Офисы не настроены (office_groups пуст в config.json).</p>
+{% endif %}
+
+<h2>Удалёнка</h2>
+{% if remote_rows %}
+    {{ presence_table(remote_rows, extra_column="Домашний офис") }}
+{% else %}
+<p class="muted">За последние сутки удалённой активности не было.</p>
 {% endif %}
 {% endblock %}

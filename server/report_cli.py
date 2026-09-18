@@ -63,10 +63,14 @@ def main() -> None:
 
     output_dir = args.output_dir or settings.local_output_folder
 
-    repository = PresenceRepository(settings.database_path, office_groups=settings.office_groups)
+    repository = PresenceRepository(
+        settings.database_path, office_groups=settings.office_groups, default_timezone=settings.timezone
+    )
     events = repository.get_events(period_start_utc, period_end_utc)
+    remote_events = repository.get_remote_events(period_start_utc, period_end_utc)
     other_events = repository.get_other_activity_events(period_start_utc, period_end_utc)
     print(f"Найдено событий за период (офисные компьютеры): {len(events)}")
+    print(f"Найдено событий за период (удалённая работа): {len(remote_events)}")
     print(f"Найдено событий за период (прочая активность): {len(other_events)}")
 
     local_path = report.generate_report(
@@ -78,8 +82,12 @@ def main() -> None:
         settings.timezone,
         output_dir,
         other_events=other_events,
-        office_lookup=repository.office_group_for_host,
+        office_lookup=repository.office_group_for_ip,
         office_order=repository.office_group_order(),
+        tz_lookup=repository.timezone_for_ip,
+        remote_events=remote_events,
+        host_office_lookup=repository.remote_home_office_for_host,
+        host_tz_lookup=repository.remote_timezone_for_host,
     )
     print(f"Отчёт сохранён: {local_path}")
 
