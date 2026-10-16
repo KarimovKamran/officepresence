@@ -1,7 +1,7 @@
 #Requires -Version 5
 <#
 .SYNOPSIS
-    Builds a standalone OfficePresenceClient.exe with PyInstaller, so the client can be
+    Builds a standalone agent.exe with PyInstaller, so the client can be
     deployed to workstations that don't have Python installed.
 
 .DESCRIPTION
@@ -12,7 +12,8 @@
     Run from the repository root (the folder containing common\, client\, server\).
 #>
 param(
-    [string]$OutputName = "OfficePresenceClient"
+    [string]$OutputName = "agent",
+    [string]$HelperName = "opidle"
 )
 
 pip install -r requirements-client.txt
@@ -23,6 +24,13 @@ pyinstaller --onefile --noconsole --name $OutputName `
     --hidden-import win32timezone `
     client\client_agent.py
 
+# Second, tiny program: the "idle probe". The main agent (running as SYSTEM / from GPO)
+# launches it inside the logged-in user's session; it reports the user's idle time back
+# through its exit code. Put it in the same folder as the main exe.
+pyinstaller --onefile --noconsole --name $HelperName `
+    --paths . `
+    client\idle_probe.py
+
 Write-Host ""
-Write-Host "Built: dist\$OutputName.exe"
-Write-Host "Copy this exe next to a config.json (see client\config.json for the template) on each workstation."
+Write-Host "Built: dist\$OutputName.exe  and  dist\$HelperName.exe"
+Write-Host "Copy BOTH exe files into the same folder on each workstation, next to config.json (see client\config.json)."
