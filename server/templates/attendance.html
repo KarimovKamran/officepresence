@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Посещаемость — OfficePresence{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>Отчёт о посещаемости</h1>
+    <p class="muted">Таблица по офисам за неделю (пн–пт): статус и отработанные часы по каждому дню, % посещения за неделю и с начала месяца. Скачивается как .xlsx.</p>
+</div>
+
+{% if scope_offices %}
+<div class="notice muted-notice">Ваш доступ ограничен офисом: <b>{{ scope_offices|join(', ') }}</b>. В отчёте будут только сотрудники этого офиса.</div>
+{% endif %}
+{% if employee_count == 0 %}
+<div class="notice">Список сотрудников пока пуст. <a href="{{ url_for('employees_page') }}">Заполните его на странице «Сотрудники»</a>.</div>
+{% endif %}
+{% if unmapped_count %}
+<div class="notice">Новых пользователей без имени: <b>{{ unmapped_count }}</b> — их часы не попадут в отчёт, пока вы не укажете имя на странице <a href="{{ url_for('employees_page') }}">«Сотрудники»</a>.</div>
+{% endif %}
+{% if without_login_count %}
+<div class="notice muted-notice">Сотрудников без привязанного логина: {{ without_login_count }} — по ним в отчёте будут только ваши отметки из календаря.</div>
+{% endif %}
+
+<div class="presets">
+    <a href="{{ url_for('attendance_page', week=prev_week.isoformat()) }}">← Предыдущая неделя</a>
+    <a href="{{ url_for('attendance_page', week=this_week.isoformat()) }}">Текущая неделя</a>
+    <a href="{{ url_for('attendance_page', week=next_week.isoformat()) }}">Следующая неделя →</a>
+</div>
+
+<form method="post" action="{{ url_for('attendance_generate') }}" class="report-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>
+        Любой день нужной недели
+        <input type="date" name="week" value="{{ monday.isoformat() }}" required>
+    </label>
+    <p class="muted">Сейчас выбрана неделя {{ monday.strftime('%d.%m.%Y') }} – {{ friday.strftime('%d.%m.%Y') }}.</p>
+    <button type="submit">Сформировать и скачать</button>
+</form>
+
+<h2>Ранее сформированные</h2>
+{% if existing_reports %}
+<table class="data-table">
+    <thead><tr><th>Файл</th></tr></thead>
+    <tbody>
+        {% for r in existing_reports %}
+        <tr><td><a href="{{ url_for('attendance_download', filename=r.name) }}">{{ r.name }}</a></td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p class="muted">Пока ничего не сформировано.</p>
+{% endif %}
+{% endblock %}

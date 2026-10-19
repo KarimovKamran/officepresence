@@ -16,10 +16,16 @@
             OfficePresence
         </span>
         <nav>
+            {% if session.get('role') == 'admin' %}
             <a href="{{ url_for('dashboard') }}" class="{{ 'active' if request.endpoint == 'dashboard' else '' }}">Дашборд</a>
             <a href="{{ url_for('reports_page') }}" class="{{ 'active' if request.endpoint in ('reports_page', 'generate_report_route') else '' }}">Отчёты</a>
+            {% endif %}
+            <a href="{{ url_for('attendance_page') }}" class="{{ 'active' if request.endpoint in ('attendance_page', 'attendance_generate') else '' }}">Посещаемость</a>
+            <a href="{{ url_for('employees_page') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('employee') else '' }}">Сотрудники</a>
+            <a href="{{ url_for('calendar_page') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('calendar') else '' }}">Календарь</a>
         </nav>
         <form method="post" action="{{ url_for('logout') }}" class="logout-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <span class="username">{{ session.get('username') }}</span>
             <button type="submit">Выйти</button>
         </form>
@@ -27,7 +33,7 @@
 </header>
 {% endif %}
 
-<main class="container">
+<main class="container {% block container_class %}{% endblock %}">
     {% with messages = get_flashed_messages() %}
         {% if messages %}
             <div class="flash">

@@ -1,0 +1,548 @@
+"""
+Storage for the attendance report: the people list (full names, job titles, departments),
+which Windows logins belong to whom, and the assistant's manual day marks (vacation, sick
+leave, business trip, remote, "new").
+
+Lives in the SAME SQLite file as the heartbeat log (settings.database_path) but in its own
+tables, so nothing in the heartbeat path changes. Like PresenceRepository, every call opens
+and closes its own short-lived connection (WAL mode) — the listener keeps writing
+heartbeats while the web app edits these tables.
+
+Terminology
+-----------
+* employee  – a real person with a display name, job title, department and home office.
+* login     – a Windows (domain, user) pair seen in heartbeats; one employee may have several.
+* absence   – a manual mark for one employee on one calendar day, one of KINDS. It always
+              overrides whatever the heartbeats say for that day (hours are still shown).
+* holiday   – a non-working day of one OFFICE (offices have different public holidays),
+              optionally with a name. It is not an employee mark: it is excluded from the %
+              columns and printed as "Holiday" for everyone in that office.
+"""
+from __future__ import annotations
+
+import difflib
+import json
+import re
+import sqlite3
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Iterable, Optional
+
+# Manual day marks. Order = order of the buttons in the calendar UI.
+KINDS = ("office", "remote", "vacation", "sick", "trip", "new")
+
+# Labels printed in the .xlsx (kept in English, exactly like the existing PDF report).
+REPORT_LABELS = {
+    "office": "Office",
+    "remote": "Remote",
+    "vacation": "Vacation",
+    "sick": "Sick",
+    "trip": "Business trip",
+    "new": "New",
+    "holiday": "Holiday",  # office holiday; not one of KINDS (never set per employee)
+}
+
+# Labels in the web UI.
+UI_LABELS = {
+    "office": "В офисе",
+    "remote": "Удалёнка",
+    "vacation": "Отпуск",
+    "sick": "Больничный",
+    "trip": "Командировка",
+    "new": "Новый сотрудник",
+    "holiday": "Праздник",
+}
+
+# Counted as "attended" in the % columns. Matches the existing PDF report, where vacation,
+# sick leave, business trips and "New" do not lower a person's percentage — only Remote
+# (and a past working day with no information at all) does.
+ATTENDED_KINDS = frozenset({"office", "vacation", "sick", "trip", "new"})
+
+DEFAULT_STATUS_VALUES = ("auto", "office")
+
+_MAX_RANGE_DAYS = 400
+
+SEED_PATH = Path(__file__).resolve().parent / "roster_seed.json"
+
+
+def _norm(s: str) -> str:
+    return (s or "").strip().lower()
+
+
+@dataclass
+class Employee:
+    id: int
+    full_name: str
+    job_title: str
+    dep: str
+    office: str
+    sort_order: int
+    default_status: str  # "auto": from heartbeats; "office": people without a PC (drivers…) count as in the office on working days
+    start_date: Optional[date]  # first working day; earlier days are excluded from the % columns
+    active: bool
+
+
+@dataclass
+class UnmappedLogin:
+    domain: str
+    user: str
+    last_seen_utc: datetime
+    packets: int
+    host: str
+    source_ip: str = ""  # of the most recent packet; lets the UI guess which office the person is in
+
+    @property
+    def display(self) -> str:
+        return f"{self.domain}\\{self.user}" if self.domain else self.user
+
+
+class AttendanceStore:
+    def __init__(self, db_path: str):
+        self._db_path = db_path
+        self._ensure_schema()
+
+    # ------------------------------------------------------------------ plumbing
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self._db_path, timeout=30)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL;")
+        return conn
+
+    def _ensure_schema(self) -> None:
+        Path(self._db_path).parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS att_employees (
+                    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                    full_name      TEXT    NOT NULL,
+                    job_title      TEXT    NOT NULL DEFAULT '',
+                    dep            TEXT    NOT NULL DEFAULT '',
+                    office         TEXT    NOT NULL DEFAULT '',
+                    sort_order     INTEGER NOT NULL DEFAULT 0,
+                    default_status TEXT    NOT NULL DEFAULT 'auto',
+                    start_date     TEXT,
+                    active         INTEGER NOT NULL DEFAULT 1
+                );
+                CREATE TABLE IF NOT EXISTS att_logins (
+                    domain      TEXT NOT NULL,
+                    user_name   TEXT NOT NULL,
+                    employee_id INTEGER NOT NULL REFERENCES att_employees(id),
+                    PRIMARY KEY (domain, user_name)
+                );
+                CREATE TABLE IF NOT EXISTS att_ignored_logins (
+                    domain    TEXT NOT NULL,
+                    user_name TEXT NOT NULL,
+                    PRIMARY KEY (domain, user_name)
+                );
+                CREATE TABLE IF NOT EXISTS att_absences (
+                    employee_id INTEGER NOT NULL REFERENCES att_employees(id),
+                    day         TEXT    NOT NULL,
+                    kind        TEXT    NOT NULL,
+                    updated_by  TEXT    NOT NULL DEFAULT '',
+                    updated_at  TEXT    NOT NULL,
+                    PRIMARY KEY (employee_id, day)
+                );
+                CREATE TABLE IF NOT EXISTS att_holidays (
+                    office     TEXT NOT NULL,
+                    day        TEXT NOT NULL,
+                    name       TEXT NOT NULL DEFAULT '',
+                    updated_by TEXT NOT NULL DEFAULT '',
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (office, day)
+                );
+                CREATE TABLE IF NOT EXISTS att_audit (
+                    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+                    at_utc   TEXT NOT NULL,
+                    username TEXT NOT NULL,
+                    action   TEXT NOT NULL,
+                    details  TEXT NOT NULL DEFAULT ''
+                );
+                """
+            )
+
+        # Makes "which logins are new?" cheap on a large heartbeat log. The table is created
+        # by the listener/PresenceRepository; if it doesn't exist yet there is nothing to index.
+        try:
+            with self._connect() as conn:
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS ix_presence_events_user_time "
+                    "ON presence_events (user_name, domain, received_at_utc);"
+                )
+        except sqlite3.OperationalError:
+            pass
+
+    def audit(self, username: str, action: str, details: str = "") -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, ?, ?)",
+                (datetime.now(timezone.utc).isoformat(), username or "?", action, details),
+            )
+
+    def recent_audit(self, limit: int = 20) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT at_utc, username, action, details FROM att_audit ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [
+            {
+                "at_utc": datetime.fromisoformat(r["at_utc"]),
+                "username": r["username"],
+                "action": r["action"],
+                "details": r["details"],
+            }
+            for r in rows
+        ]
+
+    # ------------------------------------------------------------------ employees
+    @staticmethod
+    def _employee(row: sqlite3.Row) -> Employee:
+        return Employee(
+            id=row["id"],
+            full_name=row["full_name"],
+            job_title=row["job_title"],
+            dep=row["dep"],
+            office=row["office"],
+            sort_order=row["sort_order"],
+            default_status=row["default_status"] if row["default_status"] in DEFAULT_STATUS_VALUES else "auto",
+            start_date=date.fromisoformat(row["start_date"]) if row["start_date"] else None,
+            active=bool(row["active"]),
+        )
+
+    def list_employees(self, include_inactive: bool = False) -> list[Employee]:
+        sql = "SELECT * FROM att_employees"
+        if not include_inactive:
+            sql += " WHERE active = 1"
+        with self._connect() as conn:
+            rows = conn.execute(sql).fetchall()
+        return [self._employee(r) for r in rows]
+
+    def get_employee(self, employee_id: int) -> Optional[Employee]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM att_employees WHERE id = ?", (employee_id,)).fetchone()
+        return self._employee(row) if row else None
+
+    def add_employee(
+        self,
+        full_name: str,
+        job_title: str = "",
+        dep: str = "",
+        office: str = "",
+        default_status: str = "auto",
+        start_date: Optional[date] = None,
+    ) -> int:
+        full_name = " ".join((full_name or "").split())
+        if not full_name:
+            raise ValueError("Имя и фамилия обязательны.")
+        if default_status not in DEFAULT_STATUS_VALUES:
+            default_status = "auto"
+        with self._connect() as conn:
+            nxt = conn.execute(
+                "SELECT COALESCE(MAX(sort_order), 0) + 1 FROM att_employees WHERE office = ?", (office,)
+            ).fetchone()[0]
+            cur = conn.execute(
+                "INSERT INTO att_employees (full_name, job_title, dep, office, sort_order, default_status, start_date, active) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+                (
+                    full_name,
+                    " ".join((job_title or "").split()),
+                    " ".join((dep or "").split()),
+                    office,
+                    nxt,
+                    default_status,
+                    start_date.isoformat() if start_date else None,
+                ),
+            )
+            return int(cur.lastrowid)
+
+    def update_employee(
+        self,
+        employee_id: int,
+        *,
+        full_name: str,
+        job_title: str,
+        dep: str,
+        office: str,
+        default_status: str,
+        start_date: Optional[date],
+        active: bool,
+        sort_order: Optional[int] = None,
+    ) -> None:
+        full_name = " ".join((full_name or "").split())
+        if not full_name:
+            raise ValueError("Имя и фамилия обязательны.")
+        if default_status not in DEFAULT_STATUS_VALUES:
+            default_status = "auto"
+        with self._connect() as conn:
+            current = conn.execute("SELECT sort_order, office FROM att_employees WHERE id = ?", (employee_id,)).fetchone()
+            if current is None:
+                raise ValueError("Сотрудник не найден.")
+            order = sort_order if sort_order is not None else current["sort_order"]
+            if sort_order is None and current["office"] != office:
+                order = conn.execute(
+                    "SELECT COALESCE(MAX(sort_order), 0) + 1 FROM att_employees WHERE office = ?", (office,)
+                ).fetchone()[0]
+            conn.execute(
+                "UPDATE att_employees SET full_name=?, job_title=?, dep=?, office=?, sort_order=?, "
+                "default_status=?, start_date=?, active=? WHERE id=?",
+                (
+                    full_name,
+                    " ".join((job_title or "").split()),
+                    " ".join((dep or "").split()),
+                    office,
+                    order,
+                    default_status,
+                    start_date.isoformat() if start_date else None,
+                    1 if active else 0,
+                    employee_id,
+                ),
+            )
+
+    def seed_if_empty(self, seed_path: Path = SEED_PATH) -> int:
+        """Loads the starter people list (from the original attendance PDF). Does nothing
+        — returns 0 — if there already are employees. Returns how many were added."""
+        with self._connect() as conn:
+            if conn.execute("SELECT COUNT(*) FROM att_employees").fetchone()[0]:
+                return 0
+            seed = json.loads(Path(seed_path).read_text(encoding="utf-8"))
+            for item in seed:
+                conn.execute(
+                    "INSERT INTO att_employees (full_name, job_title, dep, office, sort_order, default_status, active) "
+                    "VALUES (?, ?, ?, ?, ?, ?, 1)",
+                    (
+                        item["full_name"],
+                        item.get("job_title", ""),
+                        item.get("dep", ""),
+                        item["office"],
+                        int(item.get("sort_order", 0)),
+                        item.get("default_status", "auto"),
+                    ),
+                )
+            return len(seed)
+
+    # ------------------------------------------------------------------ logins
+    def login_map(self) -> dict[tuple[str, str], int]:
+        """(domain lower, user lower) -> employee_id"""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT domain, user_name, employee_id FROM att_logins").fetchall()
+        return {(_norm(r["domain"]), _norm(r["user_name"])): r["employee_id"] for r in rows}
+
+    def logins_by_employee(self) -> dict[int, list[tuple[str, str]]]:
+        out: dict[int, list[tuple[str, str]]] = {}
+        with self._connect() as conn:
+            rows = conn.execute("SELECT domain, user_name, employee_id FROM att_logins ORDER BY domain, user_name").fetchall()
+        for r in rows:
+            out.setdefault(r["employee_id"], []).append((r["domain"], r["user_name"]))
+        return out
+
+    def link_login(self, domain: str, user: str, employee_id: int) -> None:
+        with self._connect() as conn:
+            if conn.execute("SELECT 1 FROM att_employees WHERE id = ?", (employee_id,)).fetchone() is None:
+                raise ValueError("Сотрудник не найден.")
+            conn.execute(
+                "INSERT OR REPLACE INTO att_logins (domain, user_name, employee_id) VALUES (?, ?, ?)",
+                (_norm(domain), _norm(user), employee_id),
+            )
+            conn.execute("DELETE FROM att_ignored_logins WHERE domain = ? AND user_name = ?", (_norm(domain), _norm(user)))
+
+    def unlink_login(self, domain: str, user: str) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM att_logins WHERE domain = ? AND user_name = ?", (_norm(domain), _norm(user)))
+
+    def ignore_login(self, domain: str, user: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO att_ignored_logins (domain, user_name) VALUES (?, ?)", (_norm(domain), _norm(user))
+            )
+
+    def unignore_all(self) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM att_ignored_logins")
+
+    def unmapped_logins(self, since_utc: datetime) -> list[UnmappedLogin]:
+        """Logins that sent heartbeats since `since_utc` but belong to nobody yet and were
+        not dismissed — i.e. new people the assistant still has to name."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT domain, user_name, MAX(received_at_utc) AS last_seen, COUNT(*) AS n, MAX(host_name) AS host "
+                "FROM presence_events WHERE received_at_utc >= ? GROUP BY domain, user_name",
+                (since_utc.isoformat(),),
+            ).fetchall()
+            known = {(_norm(r["domain"]), _norm(r["user_name"])) for r in conn.execute("SELECT domain, user_name FROM att_logins")}
+            ignored = {
+                (_norm(r["domain"]), _norm(r["user_name"]))
+                for r in conn.execute("SELECT domain, user_name FROM att_ignored_logins")
+            }
+        out: list[UnmappedLogin] = []
+        with self._connect() as conn:
+            for r in rows:
+                key = (_norm(r["domain"]), _norm(r["user_name"]))
+                if key in known or key in ignored:
+                    continue
+                last = conn.execute(
+                    "SELECT source_ip, host_name FROM presence_events WHERE user_name = ? AND domain = ? "
+                    "ORDER BY received_at_utc DESC LIMIT 1",
+                    (r["user_name"], r["domain"]),
+                ).fetchone()
+                out.append(
+                    UnmappedLogin(
+                        domain=r["domain"],
+                        user=r["user_name"],
+                        last_seen_utc=datetime.fromisoformat(r["last_seen"]),
+                        packets=r["n"],
+                        host=(last["host_name"] if last else r["host"]) or "",
+                        source_ip=(last["source_ip"] if last else "") or "",
+                    )
+                )
+        out.sort(key=lambda u: u.last_seen_utc, reverse=True)
+        return out
+
+    # ------------------------------------------------------------------ absences
+    def get_absences(self, start: date, end: date) -> dict[tuple[int, date], str]:
+        """(employee_id, day) -> kind, for start <= day <= end (inclusive)."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT employee_id, day, kind FROM att_absences WHERE day >= ? AND day <= ?",
+                (start.isoformat(), end.isoformat()),
+            ).fetchall()
+        return {(r["employee_id"], date.fromisoformat(r["day"])): r["kind"] for r in rows}
+
+    def set_range(
+        self, employee_id: int, start: date, end: date, kind: Optional[str], username: str = ""
+    ) -> int:
+        """Marks every day start..end (inclusive, weekends included — the report only prints
+        Mon–Fri) as `kind`, or clears the marks when kind is None. Returns the number of days
+        touched. Past, present and far-future dates are all allowed (vacations are entered
+        months ahead)."""
+        if kind is not None and kind not in KINDS:
+            raise ValueError("Неизвестный тип отметки.")
+        if end < start:
+            start, end = end, start
+        days = (end - start).days + 1
+        if days > _MAX_RANGE_DAYS:
+            raise ValueError(f"Слишком длинный период (максимум {_MAX_RANGE_DAYS} дней).")
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            emp = conn.execute("SELECT full_name FROM att_employees WHERE id = ?", (employee_id,)).fetchone()
+            if emp is None:
+                raise ValueError("Сотрудник не найден.")
+            for i in range(days):
+                day = (start + timedelta(days=i)).isoformat()
+                if kind is None:
+                    conn.execute("DELETE FROM att_absences WHERE employee_id = ? AND day = ?", (employee_id, day))
+                else:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO att_absences (employee_id, day, kind, updated_by, updated_at) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (employee_id, day, kind, username, now),
+                    )
+            conn.execute(
+                "INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, ?, ?)",
+                (
+                    now,
+                    username or "?",
+                    "absence" if kind else "absence-clear",
+                    f"{emp['full_name']}: {start.isoformat()}..{end.isoformat()} -> {kind or 'очищено'}",
+                ),
+            )
+        return days
+
+    # ------------------------------------------------------------------ holidays
+    def get_holidays(self, start: date, end: date) -> dict[tuple[str, date], str]:
+        """(office, day) -> holiday name ("" when unnamed), for start <= day <= end."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT office, day, name FROM att_holidays WHERE day >= ? AND day <= ?",
+                (start.isoformat(), end.isoformat()),
+            ).fetchall()
+        return {(r["office"], date.fromisoformat(r["day"])): r["name"] for r in rows}
+
+    def set_holidays(
+        self, offices: Iterable[str], start: date, end: date, name: Optional[str], clear: bool = False, username: str = ""
+    ) -> int:
+        """Marks start..end (inclusive) as a holiday for each of `offices` (or removes the
+        marks when clear=True). Returns the number of day*office entries touched."""
+        offices = [o for o in dict.fromkeys(offices) if o]
+        if not offices:
+            raise ValueError("Не выбран офис.")
+        if end < start:
+            start, end = end, start
+        days = (end - start).days + 1
+        if days > _MAX_RANGE_DAYS:
+            raise ValueError(f"Слишком длинный период (максимум {_MAX_RANGE_DAYS} дней).")
+        name = " ".join((name or "").split())[:80]
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            for office in offices:
+                for i in range(days):
+                    day = (start + timedelta(days=i)).isoformat()
+                    if clear:
+                        conn.execute("DELETE FROM att_holidays WHERE office = ? AND day = ?", (office, day))
+                    else:
+                        conn.execute(
+                            "INSERT OR REPLACE INTO att_holidays (office, day, name, updated_by, updated_at) "
+                            "VALUES (?, ?, ?, ?, ?)",
+                            (office, day, name, username, now),
+                        )
+            conn.execute(
+                "INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, ?, ?)",
+                (
+                    now,
+                    username or "?",
+                    "holiday-clear" if clear else "holiday",
+                    f"{', '.join(offices)}: {start.isoformat()}..{end.isoformat()}"
+                    + ("" if clear else f" — {name or 'праздник'}")
+                    + (" (снято)" if clear else ""),
+                ),
+            )
+        return days * len(offices)
+
+
+# ---------------------------------------------------------------------- login -> person hints
+_TR = {
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e", "ж": "zh", "з": "z",
+    "и": "i", "й": "y", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r",
+    "с": "s", "т": "t", "у": "u", "ф": "f", "х": "kh", "ц": "ts", "ч": "ch", "ш": "sh",
+    "щ": "sch", "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu", "я": "ya",
+}
+# Letters people commonly use as the login's first letter for a given Cyrillic initial.
+_INITIAL_VARIANTS = {
+    "е": "ey", "ё": "ey", "ю": "yj", "я": "yj", "х": "khx", "ц": "tc", "ч": "c", "ш": "s",
+    "щ": "s", "ж": "zj", "й": "yj", "и": "iy", "ы": "y", "э": "e",
+}
+
+
+def transliterate(text: str) -> str:
+    return "".join(_TR.get(ch, ch) for ch in (text or "").lower())
+
+
+def _initial_letters(first_name: str) -> set[str]:
+    if not first_name:
+        return set()
+    ch = first_name[0].lower()
+    letters = {transliterate(ch)[:1]}
+    letters.update(_INITIAL_VARIANTS.get(ch, ""))
+    return {c for c in letters if c}
+
+
+def suggest_employee(user: str, employees: Iterable[Employee], min_score: float = 0.8) -> Optional[tuple[Employee, float]]:
+    """Best guess which person a login like "kkarimov" belongs to, assuming the usual
+    <first-name initial><surname> convention, in either name order ("Каримов Камран" or
+    "Павел Кузьмин"). Only a HINT shown to the assistant, who confirms it — never applied
+    automatically."""
+    login = re.sub(r"[^a-z0-9]", "", _norm(user))
+    if len(login) < 3:
+        return None
+    best: Optional[tuple[Employee, float]] = None
+    for emp in employees:
+        parts = emp.full_name.split()
+        if len(parts) < 2:
+            continue
+        for surname, first in ((parts[0], parts[1]), (parts[1], parts[0])):
+            if login[0] not in _initial_letters(first):
+                continue
+            score = difflib.SequenceMatcher(None, transliterate(surname), login[1:]).ratio()
+            if score >= min_score and (best is None or score > best[1]):
+                best = (emp, score)
+    return best

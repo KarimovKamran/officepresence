@@ -1,0 +1,224 @@
+{% extends "base.html" %}
+{% block title %}Календарь — OfficePresence{% endblock %}
+{% block head %}<meta name="csrf-token" content="{{ csrf_token() }}">{% endblock %}
+{% block container_class %}wide{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>Календарь отметок</h1>
+    <p class="muted">Отпуска, больничные, командировки и удалёнку можно вносить на любые месяцы вперёд. Выберите тип, затем нажмите на день сотрудника — или протяните мышью по нескольким дням в его строке.</p>
+</div>
+
+<div class="cal-nav">
+    <a href="{{ url_for('calendar_page', year=prev[0], month=prev[1], office=office_filter) }}">← {{ months_ru[prev[1]-1]|capitalize }}</a>
+    <form method="get" action="{{ url_for('calendar_page') }}" class="inline-form">
+        <select name="month">{% for m in months_ru %}<option value="{{ loop.index }}" {{ 'selected' if loop.index == month else '' }}>{{ m|capitalize }}</option>{% endfor %}</select>
+        <select name="year">{% for y in years %}<option value="{{ y }}" {{ 'selected' if y == year else '' }}>{{ y }}</option>{% endfor %}</select>
+        <select name="office">
+            <option value="">Все офисы</option>
+            {% for o in offices %}<option value="{{ o }}" {{ 'selected' if o == office_filter else '' }}>{{ o }}</option>{% endfor %}
+        </select>
+        <button type="submit">Показать</button>
+    </form>
+    <a href="{{ url_for('calendar_page', year=next[0], month=next[1], office=office_filter) }}">{{ months_ru[next[1]-1]|capitalize }} →</a>
+</div>
+
+<h2 class="cal-title">{{ month_name|capitalize }} {{ year }}</h2>
+
+<div class="palette" id="palette">
+    {% for k in kinds %}
+    <button type="button" class="pal kind-{{ k }}" data-kind="{{ k }}">{{ kind_labels[k] }}</button>
+    {% endfor %}
+    <button type="button" class="pal kind-holiday" data-kind="holiday" title="Отмечается в строках «Праздники» вверху таблицы">Праздник офиса</button>
+    <button type="button" class="pal pal-clear" data-kind="clear">Очистить</button>
+    <input type="text" id="hol-name" class="hol-name" maxlength="80" placeholder="Название праздника (необязательно)">
+    <span class="muted" id="pal-hint">Тип не выбран</span>
+</div>
+
+<div class="cal-scroll">
+<table class="cal" id="cal" data-year="{{ year }}" data-month="{{ month }}">
+    <thead>
+        <tr>
+            <th class="name-col">Сотрудник</th>
+            {% for d in days %}
+            <th class="day {{ 'weekend' if d.weekday() >= 5 else '' }} {{ 'today' if d == today else '' }}">{{ d.day }}<br><span class="dow">{{ ['пн','вт','ср','чт','пт','сб','вс'][d.weekday()] }}</span></th>
+            {% endfor %}
+        </tr>
+    </thead>
+    <tbody>
+    {% for ho in holiday_offices %}
+        <tr class="holiday-row" data-office="{{ ho }}">
+            <td class="name-col">Праздники — {{ ho }}</td>
+            {% for d in days %}
+            {% set hname = holidays.get(ho ~ ':' ~ d.isoformat()) %}
+            <td class="cell {{ 'kind-holiday' if hname is not none else '' }} {{ 'weekend' if d.weekday() >= 5 else '' }} {{ 'today' if d == today else '' }}"
+                data-day="{{ d.isoformat() }}" data-idx="{{ loop.index0 }}" {% if hname %}title="{{ hname }}"{% endif %}>{{ 'П' if hname is not none else '' }}</td>
+            {% endfor %}
+        </tr>
+    {% endfor %}
+    {% set ns = namespace(office=None) %}
+    {% for e in employees %}
+        {% if e.office != ns.office %}
+        {% set ns.office = e.office %}
+        <tr class="office-row"><td colspan="{{ days|length + 1 }}">{{ e.office }}</td></tr>
+        {% endif %}
+        <tr data-emp="{{ e.id }}" data-office="{{ e.office }}">
+            <td class="name-col" title="{{ e.job_title }}">{{ e.full_name }}</td>
+            {% for d in days %}
+            {% set kind = marks.get(e.id ~ ':' ~ d.isoformat()) %}
+            {% set hname = holidays.get(e.office ~ ':' ~ d.isoformat()) %}
+            <td class="cell {{ ('kind-' ~ kind) if kind else '' }} {{ 'hol' if hname is not none else '' }} {{ 'weekend' if d.weekday() >= 5 else '' }} {{ 'today' if d == today else '' }}"
+                data-day="{{ d.isoformat() }}" data-idx="{{ loop.index0 }}" {% if hname %}title="{{ hname }}"{% endif %}>{{ kind_short[kind] if kind else '' }}</td>
+            {% endfor %}
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{% if not employees %}<p class="muted">Нет сотрудников. Заполните список на странице «Сотрудники».</p>{% endif %}
+<p class="muted" id="cal-status"></p>
+
+<h2>Внести период (в том числе на будущие месяцы)</h2>
+<form method="post" action="{{ url_for('calendar_range') }}" class="report-form wide-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Сотрудник
+        <select name="employee_id" required>
+            <option value="">— выберите —</option>
+            {% for e in all_employees %}<option value="{{ e.id }}">{{ e.full_name }} ({{ e.office }})</option>{% endfor %}
+        </select>
+    </label>
+    <label>С <input type="date" name="start" value="{{ default_range_start }}" required></label>
+    <label>По (включительно) <input type="date" name="end" value="{{ default_range_start }}" required></label>
+    <label>Тип
+        <select name="kind" required>
+            {% for k in kinds %}<option value="{{ k }}" {{ 'selected' if k == 'vacation' else '' }}>{{ kind_labels[k] }}</option>{% endfor %}
+            <option value="clear">Очистить отметки</option>
+        </select>
+    </label>
+    <button type="submit">Применить</button>
+</form>
+
+<h2>Праздники офисов</h2>
+<p class="muted">Праздничный день в таблице отчёта подписывается «Holiday» и не входит в расчёт % посещения. Если сотрудника вручную отметили «В офисе» или «Удалёнка» на этот день — отметка сильнее праздника (человек работал).</p>
+<form method="post" action="{{ url_for('calendar_holiday_form') }}" class="report-form wide-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <fieldset class="office-checks">
+        <legend>Офисы</legend>
+        {% for o in offices %}<label class="check"><input type="checkbox" name="office" value="{{ o }}" {{ 'checked' if offices|length == 1 else '' }}> {{ o }}</label>{% endfor %}
+    </fieldset>
+    <label>С <input type="date" name="start" value="{{ default_range_start }}" required></label>
+    <label>По (включительно) <input type="date" name="end" value="{{ default_range_start }}" required></label>
+    <label>Название <input type="text" name="name" maxlength="80" placeholder="например, Новый год"></label>
+    <label>Действие
+        <select name="action"><option value="set">Отметить как праздник</option><option value="clear">Снять праздник</option></select>
+    </label>
+    <button type="submit">Применить</button>
+</form>
+
+<h2>Последние изменения</h2>
+{% if audit %}
+<table class="data-table">
+    <thead><tr><th>Когда</th><th>Кто</th><th>Что</th></tr></thead>
+    <tbody>
+    {% for a in audit %}<tr><td>{{ a.when }}</td><td>{{ a.username }}</td><td>{{ a.details or a.action }}</td></tr>{% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p class="muted">Изменений пока не было.</p>
+{% endif %}
+
+<script>
+(function () {
+    var SHORT = {{ kind_short|tojson }};
+    var LABEL = {{ kind_labels|tojson }};
+    var csrf = document.querySelector('meta[name="csrf-token"]').content;
+    var table = document.getElementById('cal');
+    var status = document.getElementById('cal-status');
+    var hint = document.getElementById('pal-hint');
+    var kind = null, anchor = null, dragging = false;
+
+    document.getElementById('palette').addEventListener('click', function (ev) {
+        var b = ev.target.closest('button[data-kind]');
+        if (!b) return;
+        kind = b.dataset.kind;
+        document.querySelectorAll('#palette .pal').forEach(function (x) { x.classList.toggle('on', x === b); });
+        hint.textContent = kind === 'clear' ? 'Режим: очистка' : 'Режим: ' + (kind === 'holiday' ? 'Праздник офиса' : LABEL[kind]);
+    });
+
+    function rowCells(tr) { return Array.prototype.slice.call(tr.querySelectorAll('td.cell')); }
+    function clearSel() { table.querySelectorAll('td.sel').forEach(function (c) { c.classList.remove('sel'); }); }
+    function selectRange(tr, a, b) {
+        clearSel();
+        var lo = Math.min(a, b), hi = Math.max(a, b);
+        rowCells(tr).forEach(function (c, i) { if (i >= lo && i <= hi) c.classList.add('sel'); });
+    }
+
+    table.addEventListener('mousedown', function (ev) {
+        var td = ev.target.closest('td.cell');
+        if (!td) return;
+        if (!kind) { status.textContent = 'Сначала выберите тип отметки над таблицей.'; return; }
+        ev.preventDefault();
+        dragging = true;
+        anchor = { tr: td.parentNode, idx: +td.dataset.idx };
+        selectRange(anchor.tr, anchor.idx, anchor.idx);
+    });
+    table.addEventListener('mouseover', function (ev) {
+        if (!dragging) return;
+        var td = ev.target.closest('td.cell');
+        if (td && td.parentNode === anchor.tr) selectRange(anchor.tr, anchor.idx, +td.dataset.idx);
+    });
+    document.addEventListener('mouseup', function (ev) {
+        if (!dragging) return;
+        dragging = false;
+        var cells = rowCells(anchor.tr).filter(function (c) { return c.classList.contains('sel'); });
+        clearSel();
+        if (!cells.length) return;
+        apply(anchor.tr, cells);
+    });
+
+    var holName = document.getElementById('hol-name');
+
+    function reset(c) { c.className = c.className.replace(/\bkind-\w+\b/g, '').replace(/\s+/g, ' ').trim(); }
+
+    function apply(tr, cells) {
+        var start = cells[0].dataset.day, end = cells[cells.length - 1].dataset.day;
+        var isHolidayRow = tr.classList.contains('holiday-row');
+        if (isHolidayRow && kind !== 'holiday' && kind !== 'clear') {
+            status.textContent = 'В строке «Праздники» выберите «Праздник офиса» или «Очистить».'; return;
+        }
+        if (!isHolidayRow && kind === 'holiday') {
+            status.textContent = 'Праздники отмечаются в строках «Праздники — офис» вверху таблицы.'; return;
+        }
+        status.textContent = 'Сохраняю…';
+        var url = isHolidayRow ? '{{ url_for("calendar_api_holiday") }}' : '{{ url_for("calendar_api_set") }}';
+        var body = isHolidayRow
+            ? { office: tr.dataset.office, start: start, end: end, kind: kind, name: holName.value }
+            : { employee_id: +tr.dataset.emp, start: start, end: end, kind: kind };
+        fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+            body: JSON.stringify(body)
+        }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+          .then(function (res) {
+            if (!res.ok || !res.j.ok) { status.textContent = 'Ошибка: ' + ((res.j && res.j.error) || 'не удалось сохранить'); return; }
+            cells.forEach(function (c) {
+                if (isHolidayRow) {
+                    var on = kind === 'holiday';
+                    reset(c);
+                    if (on) { c.classList.add('kind-holiday'); c.textContent = 'П'; c.title = holName.value; }
+                    else { c.textContent = ''; c.removeAttribute('title'); }
+                    // tint that office's employee rows for the same day
+                    table.querySelectorAll('tr[data-emp][data-office="' + tr.dataset.office + '"] td.cell[data-day="' + c.dataset.day + '"]')
+                        .forEach(function (ec) { ec.classList.toggle('hol', on); });
+                } else {
+                    reset(c);
+                    if (kind === 'clear') { c.textContent = ''; }
+                    else { c.classList.add('kind-' + kind); c.textContent = SHORT[kind]; }
+                }
+            });
+            var what = kind === 'clear' ? 'очищено' : (isHolidayRow ? 'праздник' : LABEL[kind]);
+            status.textContent = 'Сохранено: ' + cells.length + ' дн. (' + what + ').';
+          }).catch(function () { status.textContent = 'Ошибка сети — не сохранено.'; });
+    }
+})();
+</script>
+{% endblock %}

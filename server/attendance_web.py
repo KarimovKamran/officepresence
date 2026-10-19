@@ -1,0 +1,516 @@
+"""
+Web pages for the attendance report — the ONLY pages an "assistant" account can open:
+
+  /attendance   pick a week, download the attendance report (.xlsx)
+  /employees    the people list; new Windows logins that nobody has named yet
+  /calendar     vacation / sick leave / business trip / remote / "new" marks and office
+                holidays, any month ahead
+
+Both roles can use all of it. An admin, and an assistant without an office limit, work with
+every office; an assistant limited to some offices (config "offices") only ever sees and
+changes those offices' people, calendar rows, holidays and report block — the limit is
+enforced here on the server for every route, not just by hiding links. Nothing else in the
+app is available to an assistant (see webapp.py: admin_required).
+"""
+from __future__ import annotations
+
+import calendar as pycalendar
+import re
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from flask import (
+    abort,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    session,
+    url_for,
+)
+
+from server import attendance_report
+from server.attendance_db import (
+    KINDS,
+    UI_LABELS,
+    AttendanceStore,
+    suggest_employee,
+)
+
+# attendance_2026-10-05.xlsx (all offices) or attendance_2026-10-05_moskva.xlsx (limited)
+_SAFE_ATTENDANCE_FILENAME = re.compile(r"^attendance_\d{4}-\d{2}-\d{2}(_[a-z0-9-]+)?\.xlsx$")
+_DEFAULT_DEPS = ("Legal", "Admin", "Corp")
+_UNMAPPED_LOOKBACK_DAYS = 14
+_MONTHS_RU = [
+    "январь", "февраль", "март", "апрель", "май", "июнь",
+    "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь",
+]
+_KIND_SHORT = {"office": "О", "remote": "У", "vacation": "Отп", "sick": "Б", "trip": "К", "new": "Н"}
+
+
+def _parse_date(value: str | None) -> date | None:
+    try:
+        return date.fromisoformat((value or "").strip())
+    except ValueError:
+        return None
+
+
+def _int_or_none(value) -> int | None:
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def register_attendance_routes(app, *, settings, repository, store: AttendanceStore, login_required) -> None:
+    tz = ZoneInfo(settings.timezone)
+
+    def today_local() -> date:
+        return datetime.now(tz).date()
+
+    def office_names() -> list[str]:
+        return repository.office_group_order() or []
+
+    # ------------------------------------------------------------------ who may see what
+    def scope() -> list[str] | None:
+        """None = every office (admin, or an assistant without an office limit)."""
+        if session.get("role") == "admin":
+            return None
+        offices = session.get("offices")
+        return list(offices) if offices else None
+
+    def allowed_offices() -> list[str]:
+        sc = scope()
+        names = office_names()
+        return names if sc is None else [o for o in names if o in sc]
+
+    def office_ok(office: str) -> bool:
+        sc = scope()
+        return office in office_names() if sc is None else office in sc
+
+    def emp_ok(emp) -> bool:
+        sc = scope()
+        return emp is not None and (sc is None or emp.office in sc)
+
+    def require_employee(employee_id: int):
+        emp = store.get_employee(employee_id)
+        if not emp_ok(emp):
+            abort(404)  # same answer as "no such person" — nothing leaks about other offices
+        return emp
+
+    def login_office(u) -> str | None:
+        """Best guess of the office of an unnamed login from where its newest packet came from."""
+        return repository.office_group_for_ip(u.source_ip) or repository.remote_home_office_for_host(u.host)
+
+    def visible_unmapped():
+        lookback = datetime.now(timezone.utc) - timedelta(days=_UNMAPPED_LOOKBACK_DAYS)
+        sc = scope()
+        out = []
+        for u in store.unmapped_logins(lookback):
+            office = login_office(u)
+            if sc is None or office in sc:
+                out.append((u, office))
+        return out
+
+    def dep_choices() -> list[str]:
+        deps = list(_DEFAULT_DEPS)
+        for e in store.list_employees(include_inactive=True):
+            if e.dep and e.dep not in deps:
+                deps.append(e.dep)
+        return deps
+
+    def current_user() -> str:
+        return session.get("username", "?")
+
+    def sorted_employees(include_inactive: bool = False):
+        order = {n: i for i, n in enumerate(office_names())}
+        sc = scope()
+        return sorted(
+            (e for e in store.list_employees(include_inactive=include_inactive) if sc is None or e.office in sc),
+            key=lambda e: (order.get(e.office, len(order)), e.sort_order, e.id),
+        )
+
+    def scope_slug() -> str:
+        return attendance_report.scope_slug(scope(), office_names())
+
+    def report_file_ok(filename: str) -> bool:
+        """Admins and unlimited assistants may fetch any attendance report; an office-limited
+        assistant only the ones generated for exactly their own offices."""
+        if not _SAFE_ATTENDANCE_FILENAME.match(filename):
+            return False
+        slug = scope_slug()
+        return True if scope() is None else bool(slug) and filename.endswith(f"_{slug}.xlsx")
+
+    # ------------------------------------------------------------------ attendance report
+    @app.get("/attendance")
+    @login_required
+    def attendance_page():
+        week_day = _parse_date(request.args.get("week")) or today_local()
+        monday = attendance_report.monday_of(week_day)
+        employees = sorted_employees()
+        linked = store.logins_by_employee()
+        without_login = [e for e in employees if e.id not in linked and e.default_status != "office"]
+        return render_template(
+            "attendance.html",
+            monday=monday,
+            friday=monday + timedelta(days=4),
+            prev_week=monday - timedelta(days=7),
+            next_week=monday + timedelta(days=7),
+            this_week=attendance_report.monday_of(today_local()),
+            employee_count=len(employees),
+            unmapped_count=len(visible_unmapped()),
+            without_login_count=len(without_login),
+            scope_offices=allowed_offices() if scope() is not None else None,
+            existing_reports=[r for r in _list_attendance_reports(settings.local_output_folder) if report_file_ok(r["name"])][:20],
+        )
+
+    @app.post("/attendance/generate")
+    @login_required
+    def attendance_generate():
+        week_day = _parse_date(request.form.get("week"))
+        if week_day is None:
+            flash("Некорректная дата.")
+            return redirect(url_for("attendance_page"))
+        if not sorted_employees():
+            flash("Список сотрудников пуст — сначала заполните его на странице «Сотрудники».")
+            return redirect(url_for("employees_page"))
+        path = attendance_report.generate_attendance_report(
+            store,
+            repository,
+            interval_minutes=settings.interval_minutes,
+            pause_threshold_minutes=settings.pause_threshold_minutes,
+            office_day_min_hours=settings.office_day_min_hours,
+            week_day=week_day,
+            office_order=office_names(),
+            output_folder=settings.local_output_folder,
+            generated_on=today_local(),
+            offices=scope(),
+        )
+        store.audit(current_user(), "attendance-report", Path(path).name)
+        return send_file(path, as_attachment=True, download_name=Path(path).name)
+
+    @app.get("/attendance/download/<path:filename>")
+    @login_required
+    def attendance_download(filename: str):
+        # Only attendance reports, by exact name (and, for an office-limited assistant, only
+        # their own offices' files) — never a path taken from the request.
+        if not report_file_ok(filename):
+            abort(404)
+        full_path = Path(settings.local_output_folder) / filename
+        if not full_path.is_file():
+            abort(404)
+        return send_file(full_path, as_attachment=True, download_name=filename)
+
+    # ------------------------------------------------------------------ employees
+    @app.get("/employees")
+    @login_required
+    def employees_page():
+        employees = sorted_employees(include_inactive=True)
+        active = [e for e in employees if e.active]
+        logins = store.logins_by_employee()
+        unmapped = []
+        for u, office in visible_unmapped():
+            hint = suggest_employee(u.user, active)
+            unmapped.append(
+                {
+                    "login": u,
+                    "domain": u.domain,
+                    "user": u.user,
+                    "office": office or "—",
+                    "last_seen": u.last_seen_utc.astimezone(tz).strftime("%d.%m.%Y %H:%M"),
+                    "hint_id": hint[0].id if hint else None,
+                    "hint_name": hint[0].full_name if hint else None,
+                }
+            )
+        groups: dict[str, list] = {}
+        for e in employees:
+            groups.setdefault(e.office or "—", []).append(
+                {"emp": e, "logins": [f"{d}\\{u}" if d else u for d, u in logins.get(e.id, [])]}
+            )
+        return render_template(
+            "employees.html",
+            groups=groups,
+            unmapped=unmapped,
+            offices=allowed_offices(),
+            deps=dep_choices(),
+            all_employees=active,
+            is_empty=not employees,
+            can_seed=scope() is None,
+        )
+
+    def _redirect_employees():
+        return redirect(url_for("employees_page"))
+
+    @app.post("/employees/seed")
+    @login_required
+    def employees_seed():
+        if scope() is not None:
+            abort(403)  # the starter list covers every office
+        added = store.seed_if_empty()
+        if added:
+            store.audit(current_user(), "seed", f"{added} сотрудников из стартового списка")
+            flash(f"Загружен стартовый список: {added} сотрудников. Теперь привяжите к ним логины ниже.")
+        else:
+            flash("Список сотрудников уже не пуст — стартовый список не загружался.")
+        return _redirect_employees()
+
+    @app.post("/employees/create")
+    @login_required
+    def employee_create():
+        office = request.form.get("office", "")
+        if not office_ok(office):
+            flash("Выберите офис.")
+            return _redirect_employees()
+        try:
+            emp_id = store.add_employee(
+                request.form.get("full_name", ""),
+                request.form.get("job_title", ""),
+                request.form.get("dep", ""),
+                office,
+                request.form.get("default_status", "auto"),
+                _parse_date(request.form.get("start_date")),
+            )
+            domain, user = request.form.get("domain"), request.form.get("user")
+            if user:
+                store.link_login(domain or "", user, emp_id)
+        except ValueError as exc:
+            flash(str(exc))
+            return _redirect_employees()
+        store.audit(current_user(), "employee-add", f"{request.form.get('full_name', '').strip()} ({office})")
+        flash("Сотрудник добавлен.")
+        return _redirect_employees()
+
+    @app.post("/employees/link")
+    @login_required
+    def employee_link():
+        try:
+            employee_id = int(request.form.get("employee_id", ""))
+        except ValueError:
+            flash("Выберите сотрудника из списка.")
+            return _redirect_employees()
+        require_employee(employee_id)
+        try:
+            store.link_login(request.form.get("domain", ""), request.form.get("user", ""), employee_id)
+        except ValueError as exc:
+            flash(str(exc))
+            return _redirect_employees()
+        store.audit(current_user(), "login-link", f"{request.form.get('domain', '')}\\{request.form.get('user', '')} -> #{employee_id}")
+        flash("Логин привязан.")
+        return _redirect_employees()
+
+    @app.post("/employees/ignore")
+    @login_required
+    def employee_ignore():
+        domain, user = request.form.get("domain", ""), request.form.get("user", "")
+        # An office-limited assistant may only dismiss logins they can actually see.
+        if scope() is not None and not any(
+            u.domain == domain and u.user == user for u, _office in visible_unmapped()
+        ):
+            abort(404)
+        store.ignore_login(domain, user)
+        store.audit(current_user(), "login-ignore", f"{domain}\\{user}")
+        flash("Логин скрыт из списка новых (служебная учётка).")
+        return _redirect_employees()
+
+    @app.route("/employees/<int:employee_id>", methods=["GET", "POST"])
+    @login_required
+    def employee_edit(employee_id: int):
+        emp = require_employee(employee_id)
+        if request.method == "POST":
+            office = request.form.get("office", "")
+            if not office_ok(office):
+                flash("Выберите офис.")
+                return redirect(url_for("employee_edit", employee_id=employee_id))
+            try:
+                store.update_employee(
+                    employee_id,
+                    full_name=request.form.get("full_name", ""),
+                    job_title=request.form.get("job_title", ""),
+                    dep=request.form.get("dep", ""),
+                    office=office,
+                    default_status=request.form.get("default_status", "auto"),
+                    start_date=_parse_date(request.form.get("start_date")),
+                    active=request.form.get("active") == "1",
+                    sort_order=_int_or_none(request.form.get("sort_order")),
+                )
+            except ValueError as exc:
+                flash(str(exc))
+                return redirect(url_for("employee_edit", employee_id=employee_id))
+            store.audit(current_user(), "employee-edit", f"#{employee_id} {request.form.get('full_name', '').strip()}")
+            flash("Сохранено.")
+            return _redirect_employees()
+        logins = store.logins_by_employee().get(employee_id, [])
+        return render_template(
+            "employee_edit.html", emp=emp, logins=logins, offices=allowed_offices(), deps=dep_choices()
+        )
+
+    @app.post("/employees/<int:employee_id>/login")
+    @login_required
+    def employee_add_login(employee_id: int):
+        require_employee(employee_id)
+        user = request.form.get("user", "").strip()
+        if not user:
+            flash("Укажите логин.")
+        else:
+            try:
+                store.link_login(request.form.get("domain", ""), user, employee_id)
+                store.audit(current_user(), "login-link", f"{request.form.get('domain', '')}\\{user} -> #{employee_id}")
+                flash("Логин привязан.")
+            except ValueError as exc:
+                flash(str(exc))
+        return redirect(url_for("employee_edit", employee_id=employee_id))
+
+    @app.post("/employees/<int:employee_id>/unlink")
+    @login_required
+    def employee_unlink(employee_id: int):
+        require_employee(employee_id)
+        domain, user = request.form.get("domain", ""), request.form.get("user", "")
+        # Only a login that really belongs to this (permitted) employee can be detached.
+        if (domain.strip().lower(), user.strip().lower()) in {
+            (d.strip().lower(), u.strip().lower()) for d, u in store.logins_by_employee().get(employee_id, [])
+        }:
+            store.unlink_login(domain, user)
+            store.audit(current_user(), "login-unlink", f"{domain}\\{user}")
+            flash("Логин отвязан.")
+        return redirect(url_for("employee_edit", employee_id=employee_id))
+
+    # ------------------------------------------------------------------ calendar
+    @app.get("/calendar")
+    @login_required
+    def calendar_page():
+        today = today_local()
+        year = _int_or_none(request.args.get("year")) or today.year
+        month = _int_or_none(request.args.get("month")) or today.month
+        if not (1 <= month <= 12) or not (2000 <= year <= 2100):
+            year, month = today.year, today.month
+        mine = allowed_offices()
+        office_filter = request.args.get("office", "")
+        if office_filter not in mine:
+            office_filter = ""
+        days_in_month = pycalendar.monthrange(year, month)[1]
+        days = [date(year, month, d) for d in range(1, days_in_month + 1)]
+        marks = store.get_absences(days[0], days[-1])
+        holidays = store.get_holidays(days[0], days[-1])
+        employees = [e for e in sorted_employees() if not office_filter or e.office == office_filter]
+        holiday_offices = [office_filter] if office_filter else mine
+
+        prev_y, prev_m = (year - 1, 12) if month == 1 else (year, month - 1)
+        next_y, next_m = (year + 1, 1) if month == 12 else (year, month + 1)
+        audit_rows = store.recent_audit(60)
+        if scope() is not None:  # an office-limited assistant only sees their own changes
+            audit_rows = [a for a in audit_rows if a["username"] == current_user()]
+        return render_template(
+            "calendar.html",
+            year=year,
+            month=month,
+            month_name=_MONTHS_RU[month - 1],
+            days=days,
+            today=today,
+            employees=employees,
+            marks={f"{emp_id}:{d.isoformat()}": kind for (emp_id, d), kind in marks.items()},
+            holidays={f"{office}:{d.isoformat()}": name for (office, d), name in holidays.items()},
+            holiday_offices=holiday_offices,
+            kinds=KINDS,
+            kind_labels=UI_LABELS,
+            kind_short=_KIND_SHORT,
+            offices=mine,
+            office_filter=office_filter,
+            prev=(prev_y, prev_m),
+            next=(next_y, next_m),
+            years=list(range(today.year - 1, today.year + 4)),
+            months_ru=_MONTHS_RU,
+            all_employees=sorted_employees(),
+            audit=[{**a, "when": a["at_utc"].astimezone(tz).strftime("%d.%m %H:%M")} for a in audit_rows[:15]],
+            default_range_start=today.isoformat(),
+        )
+
+    @app.post("/calendar/api/set")
+    @login_required
+    def calendar_api_set():
+        payload = request.get_json(silent=True) or {}
+        start, end = _parse_date(payload.get("start")), _parse_date(payload.get("end"))
+        kind = payload.get("kind")
+        employee_id = _int_or_none(payload.get("employee_id"))
+        if start is None or end is None or employee_id is None or not (kind == "clear" or kind in KINDS):
+            return jsonify({"ok": False, "error": "Некорректные данные."}), 400
+        if not emp_ok(store.get_employee(employee_id)):
+            return jsonify({"ok": False, "error": "Сотрудник не найден."}), 404
+        try:
+            days = store.set_range(employee_id, start, end, None if kind == "clear" else kind, current_user())
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+        return jsonify({"ok": True, "days": days})
+
+    @app.post("/calendar/api/holiday")
+    @login_required
+    def calendar_api_holiday():
+        payload = request.get_json(silent=True) or {}
+        start, end = _parse_date(payload.get("start")), _parse_date(payload.get("end"))
+        kind = payload.get("kind")
+        office = payload.get("office", "")
+        if start is None or end is None or kind not in ("holiday", "clear"):
+            return jsonify({"ok": False, "error": "Некорректные данные."}), 400
+        if not office_ok(office):
+            return jsonify({"ok": False, "error": "Нет доступа к этому офису."}), 403
+        try:
+            n = store.set_holidays(
+                [office], start, end, payload.get("name") or "", clear=(kind == "clear"), username=current_user()
+            )
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+        return jsonify({"ok": True, "days": n})
+
+    @app.post("/calendar/range")
+    @login_required
+    def calendar_range():
+        start, end = _parse_date(request.form.get("start")), _parse_date(request.form.get("end"))
+        kind = request.form.get("kind", "")
+        employee_id = _int_or_none(request.form.get("employee_id"))
+        if start is None or end is None or employee_id is None or not (kind == "clear" or kind in KINDS):
+            flash("Заполните сотрудника, даты и тип отметки.")
+            return redirect(url_for("calendar_page"))
+        require_employee(employee_id)
+        try:
+            days = store.set_range(employee_id, start, end, None if kind == "clear" else kind, current_user())
+        except ValueError as exc:
+            flash(str(exc))
+            return redirect(url_for("calendar_page"))
+        flash(f"Готово: {days} дн. ({'очищено' if kind == 'clear' else UI_LABELS[kind]}).")
+        lo = min(start, end)
+        return redirect(url_for("calendar_page", year=lo.year, month=lo.month))
+
+    @app.post("/calendar/holiday")
+    @login_required
+    def calendar_holiday_form():
+        start, end = _parse_date(request.form.get("start")), _parse_date(request.form.get("end"))
+        chosen = [o for o in request.form.getlist("office") if o]
+        clear = request.form.get("action") == "clear"
+        if start is None or end is None or not chosen:
+            flash("Укажите даты и хотя бы один офис.")
+            return redirect(url_for("calendar_page"))
+        if not all(office_ok(o) for o in chosen):
+            abort(403)
+        try:
+            n = store.set_holidays(chosen, start, end, request.form.get("name", ""), clear=clear, username=current_user())
+        except ValueError as exc:
+            flash(str(exc))
+            return redirect(url_for("calendar_page"))
+        flash(f"Праздники {'сняты' if clear else 'отмечены'}: {n} дн.·офис.")
+        lo = min(start, end)
+        return redirect(url_for("calendar_page", year=lo.year, month=lo.month))
+
+
+def _list_attendance_reports(output_folder: str) -> list[dict]:
+    folder = Path(output_folder)
+    if not folder.is_dir():
+        return []
+    entries = [
+        {"name": f.name, "mtime": f.stat().st_mtime}
+        for f in folder.glob("attendance_*.xlsx")
+        if _SAFE_ATTENDANCE_FILENAME.match(f.name)
+    ]
+    entries.sort(key=lambda e: e["mtime"], reverse=True)
+    return entries[:200]

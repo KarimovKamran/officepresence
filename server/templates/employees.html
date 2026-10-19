@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block title %}Сотрудники — OfficePresence{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>Сотрудники</h1>
+    <p class="muted">Здесь задаются имя, должность, отдел и офис для отчёта о посещаемости, и к каждому человеку привязывается его Windows-логин.</p>
+</div>
+
+{% if is_empty and not can_seed %}
+<div class="notice">Список пуст. Загрузить стартовый список может администратор или ассистент «по всем офисам»; вы можете добавить людей вручную ниже.</div>
+{% endif %}
+{% if is_empty and can_seed %}
+<div class="notice">
+    Список пуст.
+    <form method="post" action="{{ url_for('employees_seed') }}" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit">Загрузить стартовый список (76 человек из отчёта за 05–09.10.2026)</button>
+    </form>
+</div>
+{% endif %}
+
+<h2>Новые пользователи ({{ unmapped|length }})</h2>
+<p class="muted">Логины, которые присылают данные, но ещё не привязаны ни к одному сотруднику (за последние 14 дней). Привяжите к существующему человеку или введите имя и фамилию нового.</p>
+{% if unmapped %}
+<table class="data-table">
+    <thead><tr><th>Логин</th><th>Компьютер</th><th>Офис</th><th>Последний пакет</th><th>Действие</th></tr></thead>
+    <tbody>
+    {% for u in unmapped %}
+    <tr>
+        <td><b>{{ u.login.display }}</b></td>
+        <td>{{ u.login.host }}</td>
+        <td>{{ u.office }}</td>
+        <td>{{ u.last_seen }}</td>
+        <td>
+            <form method="post" action="{{ url_for('employee_link') }}" class="inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="domain" value="{{ u.domain }}">
+                <input type="hidden" name="user" value="{{ u.user }}">
+                <select name="employee_id" required>
+                    <option value="">— это существующий сотрудник —</option>
+                    {% for e in all_employees %}
+                    <option value="{{ e.id }}" {{ 'selected' if e.id == u.hint_id else '' }}>{{ e.full_name }} ({{ e.office }})</option>
+                    {% endfor %}
+                </select>
+                <button type="submit">Привязать</button>
+            </form>
+            {% if u.hint_name %}<div class="muted">Похоже на: {{ u.hint_name }} — проверьте.</div>{% endif %}
+            <details>
+                <summary>Это новый сотрудник</summary>
+                <form method="post" action="{{ url_for('employee_create') }}" class="stack-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="domain" value="{{ u.domain }}">
+                    <input type="hidden" name="user" value="{{ u.user }}">
+                    <label>Имя и фамилия <input type="text" name="full_name" placeholder="Фамилия Имя" required></label>
+                    <label>Должность <input type="text" name="job_title"></label>
+                    <label>Отдел (Dep)
+                        <input type="text" name="dep" list="deps-{{ loop.index }}">
+                        <datalist id="deps-{{ loop.index }}">{% for d in deps %}<option value="{{ d }}">{% endfor %}</datalist>
+                    </label>
+                    <label>Офис
+                        <select name="office" required>{% for o in offices %}<option value="{{ o }}">{{ o }}</option>{% endfor %}</select>
+                    </label>
+                    <label>Работает с <input type="date" name="start_date"></label>
+                    <input type="hidden" name="default_status" value="auto">
+                    <button type="submit">Добавить и привязать</button>
+                </form>
+            </details>
+            <form method="post" action="{{ url_for('employee_ignore') }}" class="inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="domain" value="{{ u.domain }}">
+                <input type="hidden" name="user" value="{{ u.user }}">
+                <button type="submit" class="link-button">Служебная учётка — скрыть</button>
+            </form>
+        </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p class="muted">Нет непривязанных логинов.</p>
+{% endif %}
+
+<h2>Добавить сотрудника вручную</h2>
+<p class="muted">Для людей без компьютера (водители и т. п.) или тех, кто ещё не присылал данные. Логин можно привязать позже.</p>
+<details {{ 'open' if is_empty else '' }}>
+    <summary>Показать форму</summary>
+    <form method="post" action="{{ url_for('employee_create') }}" class="stack-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Имя и фамилия <input type="text" name="full_name" placeholder="Фамилия Имя" required></label>
+        <label>Должность <input type="text" name="job_title"></label>
+        <label>Отдел (Dep)
+            <input type="text" name="dep" list="deps-new">
+            <datalist id="deps-new">{% for d in deps %}<option value="{{ d }}">{% endfor %}</datalist>
+        </label>
+        <label>Офис
+            <select name="office" required>{% for o in offices %}<option value="{{ o }}">{{ o }}</option>{% endfor %}</select>
+        </label>
+        <label>Работает с <input type="date" name="start_date"></label>
+        <label>Если нет отметок и данных
+            <select name="default_status">
+                <option value="auto">оставлять пустым (по данным агента)</option>
+                <option value="office">считать «в офисе» по рабочим дням (нет компьютера)</option>
+            </select>
+        </label>
+        <button type="submit">Добавить</button>
+    </form>
+</details>
+
+{% for office, items in groups.items() %}
+<h2>{{ office }} ({{ items|length }})</h2>
+<table class="data-table">
+    <thead><tr><th>№</th><th>Dep</th><th>Должность</th><th>Сотрудник</th><th>Логины</th><th></th></tr></thead>
+    <tbody>
+    {% for it in items %}
+    <tr class="{{ '' if it.emp.active else 'inactive-row' }}">
+        <td>{{ loop.index }}</td>
+        <td>{{ it.emp.dep }}</td>
+        <td>{{ it.emp.job_title }}</td>
+        <td>{{ it.emp.full_name }}{% if not it.emp.active %} <span class="muted">(скрыт)</span>{% endif %}{% if it.emp.default_status == 'office' %} <span class="muted">(без ПК)</span>{% endif %}</td>
+        <td>{% if it.logins %}{{ it.logins|join(', ') }}{% else %}<span class="muted">не привязан</span>{% endif %}</td>
+        <td><a href="{{ url_for('employee_edit', employee_id=it.emp.id) }}">Изменить</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% endfor %}
+{% endblock %}

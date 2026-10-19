@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}{{ emp.full_name }} — OfficePresence{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>{{ emp.full_name }}</h1>
+    <p><a href="{{ url_for('employees_page') }}">← К списку сотрудников</a></p>
+</div>
+
+<form method="post" class="stack-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Имя и фамилия <input type="text" name="full_name" value="{{ emp.full_name }}" required></label>
+    <label>Должность <input type="text" name="job_title" value="{{ emp.job_title }}"></label>
+    <label>Отдел (Dep)
+        <input type="text" name="dep" value="{{ emp.dep }}" list="deps">
+        <datalist id="deps">{% for d in deps %}<option value="{{ d }}">{% endfor %}</datalist>
+    </label>
+    <label>Офис
+        <select name="office">{% for o in offices %}<option value="{{ o }}" {{ 'selected' if o == emp.office else '' }}>{{ o }}</option>{% endfor %}</select>
+    </label>
+    <label>Порядок в таблице (меньше — выше) <input type="number" name="sort_order" value="{{ emp.sort_order }}"></label>
+    <label>Работает с <input type="date" name="start_date" value="{{ emp.start_date.isoformat() if emp.start_date else '' }}"></label>
+    <label>Если нет отметок и данных
+        <select name="default_status">
+            <option value="auto" {{ 'selected' if emp.default_status == 'auto' else '' }}>оставлять пустым (по данным агента)</option>
+            <option value="office" {{ 'selected' if emp.default_status == 'office' else '' }}>считать «в офисе» по рабочим дням (нет компьютера)</option>
+        </select>
+    </label>
+    <label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if emp.active else '' }}> Показывать в отчёте и календаре</label>
+    <button type="submit">Сохранить</button>
+</form>
+
+<h2>Логины</h2>
+{% if logins %}
+<table class="data-table">
+    <thead><tr><th>Логин</th><th></th></tr></thead>
+    <tbody>
+    {% for domain, user in logins %}
+    <tr>
+        <td>{{ domain ~ '\\' ~ user if domain else user }}</td>
+        <td>
+            <form method="post" action="{{ url_for('employee_unlink', employee_id=emp.id) }}" class="inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="domain" value="{{ domain }}">
+                <input type="hidden" name="user" value="{{ user }}">
+                <button type="submit" class="link-button">Отвязать</button>
+            </form>
+        </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p class="muted">Логин не привязан.</p>
+{% endif %}
+<form method="post" action="{{ url_for('employee_add_login', employee_id=emp.id) }}" class="inline-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="text" name="domain" placeholder="Домен (например WSP)">
+    <input type="text" name="user" placeholder="Логин" required>
+    <button type="submit">Привязать логин</button>
+</form>
+{% endblock %}

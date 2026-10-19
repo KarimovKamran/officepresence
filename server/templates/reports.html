@@ -14,6 +14,7 @@
 </div>
 
 <form method="post" action="{{ url_for('generate_report_route') }}" class="report-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>
         С какого дня
         <input type="date" name="date_from" value="{{ date_from }}" required>

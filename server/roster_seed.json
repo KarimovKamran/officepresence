@@ -1,0 +1,610 @@
+[
+ {
+  "office": "Москва",
+  "sort_order": 1,
+  "dep": "Legal",
+  "job_title": "Партнер",
+  "full_name": "Макарова Екатерина",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 2,
+  "dep": "Legal",
+  "job_title": "Партнер",
+  "full_name": "Розеева Анастасия",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 3,
+  "dep": "Legal",
+  "job_title": "Партнер",
+  "full_name": "Сезин Иван",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 4,
+  "dep": "Legal",
+  "job_title": "Партнер",
+  "full_name": "Аракелов Игорь",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 5,
+  "dep": "Legal",
+  "job_title": "Партнер",
+  "full_name": "Чернов Андрей",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 6,
+  "dep": "Legal",
+  "job_title": "Партнер",
+  "full_name": "Ядыкин Алексей",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 7,
+  "dep": "Legal",
+  "job_title": "Советник",
+  "full_name": "Скопчевский Кирилл",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 8,
+  "dep": "Legal",
+  "job_title": "Юрист",
+  "full_name": "Доровских Владислав",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 9,
+  "dep": "Legal",
+  "job_title": "Старший юрист",
+  "full_name": "Айрапетов Никита",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 10,
+  "dep": "Legal",
+  "job_title": "Старший юрист",
+  "full_name": "Гостев Николай",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 11,
+  "dep": "Legal",
+  "job_title": "Старший юрист",
+  "full_name": "Климов Евгений",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 12,
+  "dep": "Legal",
+  "job_title": "Старший юрист",
+  "full_name": "Прохоров Леонид",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 13,
+  "dep": "Legal",
+  "job_title": "Юрист",
+  "full_name": "Сотникова Елена",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 14,
+  "dep": "Legal",
+  "job_title": "Юрист",
+  "full_name": "Восканян Григор",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 15,
+  "dep": "Legal",
+  "job_title": "Юрист",
+  "full_name": "Калашьян Анжелика",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 16,
+  "dep": "Legal",
+  "job_title": "Юрист",
+  "full_name": "Караулов Константин",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 17,
+  "dep": "Legal",
+  "job_title": "Юрист",
+  "full_name": "Ющенко Анна",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 18,
+  "dep": "Legal",
+  "job_title": "Юрист",
+  "full_name": "Арнаутов Дмитрий",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 19,
+  "dep": "Legal",
+  "job_title": "Юрист",
+  "full_name": "Харатоков Марат",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 20,
+  "dep": "Legal",
+  "job_title": "Младший юрист",
+  "full_name": "Галиев Динислам",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 21,
+  "dep": "Legal",
+  "job_title": "Младший юрист",
+  "full_name": "Фрогерц Константин",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 22,
+  "dep": "Legal",
+  "job_title": "Помощник юриста",
+  "full_name": "Постаногова Диана",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 23,
+  "dep": "Legal",
+  "job_title": "Помощник юриста",
+  "full_name": "Гильванова Алиса",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 24,
+  "dep": "Legal",
+  "job_title": "Помощник юриста",
+  "full_name": "Казаник Юлия",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 25,
+  "dep": "Legal",
+  "job_title": "Помощник юриста",
+  "full_name": "Майорова Мария",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 26,
+  "dep": "Legal",
+  "job_title": "Помощник юриста",
+  "full_name": "Хагасова Саида",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 27,
+  "dep": "Legal",
+  "job_title": "Помощник юриста",
+  "full_name": "Кульшенко Дарья",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 28,
+  "dep": "Legal",
+  "job_title": "Стажёр",
+  "full_name": "Андреева Мария",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 29,
+  "dep": "Legal",
+  "job_title": "Стажёр",
+  "full_name": "Сидоренко Дмитрий",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 30,
+  "dep": "Legal",
+  "job_title": "Стажёр",
+  "full_name": "Луференко Александр",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 31,
+  "dep": "Admin",
+  "job_title": "Операционный директор",
+  "full_name": "Бычкова Екатерина",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 32,
+  "dep": "Admin",
+  "job_title": "Гл. бухгалтер",
+  "full_name": "Денисенко Инара",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 33,
+  "dep": "Admin",
+  "job_title": "Старший бухгалтер",
+  "full_name": "Саяпова Олеся",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 34,
+  "dep": "Admin",
+  "job_title": "Бухгалтер",
+  "full_name": "Иванова Оксана",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 35,
+  "dep": "Admin",
+  "job_title": "Координатор по биллингу",
+  "full_name": "Рыбина Екатерина",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 36,
+  "dep": "Admin",
+  "job_title": "Координатор по биллингу",
+  "full_name": "Молодцова Светлана",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 37,
+  "dep": "Admin",
+  "job_title": "Директор по развитию бизнеса",
+  "full_name": "Киреева Ксения",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 38,
+  "dep": "Admin",
+  "job_title": "Менеджер по маркетингу",
+  "full_name": "Сотскова Екатерина",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 39,
+  "dep": "Admin",
+  "job_title": "Менеджер по маркетингу",
+  "full_name": "Аревян Анастасия",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 40,
+  "dep": "Admin",
+  "job_title": "Смм-специалист",
+  "full_name": "Ракицкая Екатерина",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 41,
+  "dep": "Admin",
+  "job_title": "Смм стажер",
+  "full_name": "Драгуца Диана",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 42,
+  "dep": "Admin",
+  "job_title": "Ассистент",
+  "full_name": "Калюжина Александра",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 43,
+  "dep": "Admin",
+  "job_title": "HR BD",
+  "full_name": "Адлер Марина",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 44,
+  "dep": "Admin",
+  "job_title": "HR Менеджер",
+  "full_name": "Соколова Светлана",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 45,
+  "dep": "Admin",
+  "job_title": "Менеджер по продажам",
+  "full_name": "Пахотина Виктория",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 46,
+  "dep": "Admin",
+  "job_title": "Менеджер по маркетингу",
+  "full_name": "Нуждаева Валерия",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 47,
+  "dep": "Admin",
+  "job_title": "Старший ИТ",
+  "full_name": "Курдюков Евгений",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 48,
+  "dep": "Admin",
+  "job_title": "Специалист ИТ",
+  "full_name": "Каримов Камран",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 49,
+  "dep": "Admin",
+  "job_title": "Специалист ИТ",
+  "full_name": "Павел Кузьмин",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 50,
+  "dep": "Admin",
+  "job_title": "Биз.-ассистент",
+  "full_name": "Сельченкова Юлия",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 51,
+  "dep": "Admin",
+  "job_title": "Ассистент",
+  "full_name": "Дарья Черемисина",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 52,
+  "dep": "Admin",
+  "job_title": "Ассистент",
+  "full_name": "Федорова Елизаета",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 53,
+  "dep": "Admin",
+  "job_title": "Кофе-Леди",
+  "full_name": "Чернова Аля",
+  "default_status": "office"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 54,
+  "dep": "Admin",
+  "job_title": "Ассистент",
+  "full_name": "Миллер-Тарасова Кира",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 55,
+  "dep": "Admin",
+  "job_title": "Ассистент",
+  "full_name": "Хазова Татьяна",
+  "default_status": "auto"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 56,
+  "dep": "Admin",
+  "job_title": "Водитель",
+  "full_name": "Билялов Ильдар",
+  "default_status": "office"
+ },
+ {
+  "office": "Москва",
+  "sort_order": 57,
+  "dep": "Admin",
+  "job_title": "Водитель",
+  "full_name": "Аллямов Равиль",
+  "default_status": "office"
+ },
+ {
+  "office": "Дубай",
+  "sort_order": 1,
+  "dep": "Legal",
+  "job_title": "Партнер",
+  "full_name": "Королев Евгений",
+  "default_status": "auto"
+ },
+ {
+  "office": "Дубай",
+  "sort_order": 2,
+  "dep": "Legal",
+  "job_title": "Партнер",
+  "full_name": "Мареев Алексей",
+  "default_status": "auto"
+ },
+ {
+  "office": "Дубай",
+  "sort_order": 3,
+  "dep": "Legal",
+  "job_title": "Советник",
+  "full_name": "Абдульменов Азамат",
+  "default_status": "auto"
+ },
+ {
+  "office": "Дубай",
+  "sort_order": 4,
+  "dep": "Legal",
+  "job_title": "Старший юрист",
+  "full_name": "Клепалов Никита",
+  "default_status": "auto"
+ },
+ {
+  "office": "Дубай",
+  "sort_order": 5,
+  "dep": "Legal",
+  "job_title": "Юрист",
+  "full_name": "Партоу Дана",
+  "default_status": "auto"
+ },
+ {
+  "office": "Дубай",
+  "sort_order": 6,
+  "dep": "Legal",
+  "job_title": "Юрист",
+  "full_name": "Ципиани Георгий",
+  "default_status": "auto"
+ },
+ {
+  "office": "Дубай",
+  "sort_order": 7,
+  "dep": "Corp",
+  "job_title": "Лидер направления корп.сервис",
+  "full_name": "Абсалямов Вадим",
+  "default_status": "auto"
+ },
+ {
+  "office": "Дубай",
+  "sort_order": 8,
+  "dep": "Corp",
+  "job_title": "Лидер направления право ОАЭ",
+  "full_name": "Зюзин Дмитрий",
+  "default_status": "auto"
+ },
+ {
+  "office": "Дубай",
+  "sort_order": 9,
+  "dep": "Corp",
+  "job_title": "Специалист",
+  "full_name": "Зюзина Мария",
+  "default_status": "auto"
+ },
+ {
+  "office": "Дубай",
+  "sort_order": 10,
+  "dep": "Corp",
+  "job_title": "Специалист",
+  "full_name": "Конякина Дарья",
+  "default_status": "auto"
+ },
+ {
+  "office": "Дубай",
+  "sort_order": 11,
+  "dep": "Corp",
+  "job_title": "Специалист",
+  "full_name": "Петров Роман",
+  "default_status": "auto"
+ },
+ {
+  "office": "Дубай",
+  "sort_order": 12,
+  "dep": "Corp",
+  "job_title": "Специалист",
+  "full_name": "Гришунина Дарья",
+  "default_status": "auto"
+ },
+ {
+  "office": "Дубай",
+  "sort_order": 13,
+  "dep": "Corp",
+  "job_title": "Специалист",
+  "full_name": "Заранкина Софья",
+  "default_status": "auto"
+ },
+ {
+  "office": "Дубай",
+  "sort_order": 14,
+  "dep": "Admin",
+  "job_title": "Ассистент",
+  "full_name": "Романова Регина",
+  "default_status": "auto"
+ },
+ {
+  "office": "Дубай",
+  "sort_order": 15,
+  "dep": "Admin",
+  "job_title": "Биз.ассистент",
+  "full_name": "Храброва Анна",
+  "default_status": "auto"
+ },
+ {
+  "office": "Гонконг",
+  "sort_order": 1,
+  "dep": "Corp",
+  "job_title": "Лидер направления корп.сервиса",
+  "full_name": "Evelina Kail",
+  "default_status": "auto"
+ },
+ {
+  "office": "Гонконг",
+  "sort_order": 2,
+  "dep": "Corp",
+  "job_title": "Менеджер по работе с клиентами",
+  "full_name": "Alla Bourigault",
+  "default_status": "auto"
+ },
+ {
+  "office": "Гонконг",
+  "sort_order": 3,
+  "dep": "Corp",
+  "job_title": "Админ. Асситент",
+  "full_name": "Esther Lee",
+  "default_status": "auto"
+ },
+ {
+  "office": "Гонконг",
+  "sort_order": 4,
+  "dep": "Corp",
+  "job_title": "Старший корп. секретарь",
+  "full_name": "Belle Chung",
+  "default_status": "auto"
+ }
+]
