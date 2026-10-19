@@ -1,0 +1,105 @@
+OfficePresence — API статуса сотрудников на сегодня
+===================================================
+
+Для чего: другой внутренний ресурс (портал, бот, скрипт) получает список сотрудников,
+которых сегодня нет в офисе по ручным отметкам из «Календаря»:
+Отпуск, Больничный, Командировка, Удалёнка. Те, кто в офисе (или без отметки), в ответ
+не попадают. Автоопределение удалёнки по пакетам в API НЕ участвует — только ручные отметки.
+
+«Сегодня» считается по времени каждого офиса (Дубай и Гонконг могут быть уже «завтра»).
+Суббота/воскресенье и праздники офиса — нерабочие дни: список пуст (кроме удалёнки,
+отмеченной вручную в праздник).
+
+Адрес
+-----
+    GET http://<сервер>:8080/api/v1/status/today
+Параметры (необязательные):
+    office=Дубай             только один офис
+    status=vacation,sick     только эти статусы (vacation, sick, trip, remote)
+Заголовок (обязательный):
+    Authorization: Bearer <токен>
+Токен в адресе (?token=...) НЕ принимается — так он не попадёт в логи.
+
+Пример
+------
+    curl -H "Authorization: Bearer ВАШ_ТОКЕН" "http://server:8080/api/v1/status/today"
+
+    {
+      "generated_at": "2026-10-19T10:26:41Z",
+      "offices": [
+        {"office": "Москва", "date": "2026-10-19", "weekday": 1, "working_day": true, "holiday": null},
+        {"office": "Дубай",  "date": "2026-10-19", "weekday": 1, "working_day": true, "holiday": null}
+      ],
+      "employees": [
+        {"name": "Макарова Екатерина", "office": "Москва", "dep": "Legal",
+         "job_title": "Партнер", "status": "vacation", "status_label": "Отпуск"},
+        {"name": "Чернов Андрей", "office": "Москва", "dep": "Legal",
+         "job_title": "Партнер", "status": "remote", "status_label": "Удалёнка"}
+      ],
+      "counts": {"vacation": 1, "sick": 0, "trip": 0, "remote": 1}
+    }
+
+status:        vacation | sick | trip | remote
+status_label:  Отпуск | Больничный | Командировка | Удалёнка
+working_day:   false в выходные и в праздник офиса; holiday — название праздника или null
+weekday:       1 = понедельник … 7 = воскресенье
+
+Коды ответа
+-----------
+200 — ок            400 — неизвестный office/status      401 — нет или неверный токен
+403 — токен не имеет доступа к этому офису               404 — API выключен (токены не заданы)
+429 — 10 неверных токенов за 5 минут с одного IP; пауза ~5 минут
+
+Примеры кода
+------------
+PowerShell:
+    $h = @{ Authorization = "Bearer $env:OP_TOKEN" }
+    (Invoke-RestMethod -Uri "http://server:8080/api/v1/status/today" -Headers $h).employees
+
+Python:
+    import requests
+    r = requests.get("http://server:8080/api/v1/status/today",
+                     headers={"Authorization": f"Bearer {TOKEN}"}, timeout=10)
+    for e in r.json()["employees"]:
+        print(e["name"], e["status_label"])
+
+PHP:
+    $ctx = stream_context_create(["http" => ["header" => "Authorization: Bearer $token\r\n", "timeout" => 10]]);
+    $data = json_decode(file_get_contents("http://server:8080/api/v1/status/today", false, $ctx), true);
+
+ВАЖНО: вызывайте API с СЕРВЕРНОЙ части портала (бэкенд, скрипт по расписанию, кэш на 1–5 минут),
+а не из JavaScript в браузере сотрудника — иначе токен окажется виден всем, кто откроет страницу.
+(CORS намеренно не включён.)
+
+Настройка на сервере OfficePresence
+-----------------------------------
+1. Создайте токен (по одному на каждую внешнюю систему — так любой можно отозвать отдельно):
+       cd /opt/officepresence
+       sudo venv/bin/python -m server.hash_password --api-token portal
+   Скрипт покажет ТОКЕН (один раз, нигде не хранится) и объект с его хешем.
+   Ограничения (необязательно):
+       --offices Москва              токен видит только этот офис
+       --statuses vacation trip remote   скрыть, например, больничные
+2. Вставьте объект в server/config.json внутрь основного объекта (рядом с "users"):
+       "api_tokens": [
+         { "name": "portal", "token_sha256": "…64 символа…" }
+       ]
+   (с запятой после предыдущего блока; проверка: python3 -m json.tool server/config.json >/dev/null && echo OK)
+3. Разрешите в firewalld доступ к порту 8080 с адреса принимающего ресурса (сейчас порт открыт
+   только с вашей подсети), например для сервера 10.77.2.50:
+       sudo firewall-cmd --zone=public --add-rich-rule='rule family="ipv4" source address="10.77.2.50/32" port port="8080" protocol="tcp" accept' --permanent
+       sudo firewall-cmd --reload
+4. sudo systemctl restart officepresence-web
+5. Проверка:
+       curl -s -H "Authorization: Bearer ТОКЕН" http://127.0.0.1:8080/api/v1/status/today | head
+Отзыв токена: удалить его объект из "api_tokens" и перезапустить веб.
+Без "api_tokens" (или с пустым списком) адрес не существует (404).
+
+Заметки по безопасности
+-----------------------
+- Данные содержат ФИО и больничные: выдавайте токен только доверенным системам, при необходимости
+  скрывайте sick через --statuses. HTTP без шифрования читается в сети; если между серверами
+  не доверенная сеть — поставьте перед вебом HTTPS (reverse proxy).
+- В config.json хранится только SHA-256 токена; сам токен восстановить нельзя — потерянный токен
+  заменяют новым.
+- Защита от перебора работает в памяти процесса веб-сервера (сбрасывается перезапуском).

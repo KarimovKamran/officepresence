@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -166,6 +167,22 @@ class Settings:
     admin_username: str
     admin_password_hash: str
 
+    # Web accounts. Each: {"username": str, "password_hash": str, "role": "admin" | "assistant",
+    # "offices": None | tuple[str, ...]}.
+    # "admin" sees everything (dashboard, every report, attendance pages); "assistant" only
+    # gets the attendance pages (employees, calendar, holidays, attendance report) and can
+    # download nothing else. An assistant's "offices" limits them to those offices' people,
+    # calendar rows, holidays and report block; None (key missing or "*") = every office. The legacy admin_username/admin_password_hash pair is always included as
+    # an admin account, so existing config.json files keep working unchanged.
+    users: tuple = ()
+    # A day counts as "Office" in the attendance report when at least this many hours were
+    # worked from office networks that day; otherwise (but with remote packets) "Remote".
+    office_day_min_hours: float = 1.0
+    # Tokens for the read-only status API (server/status_api.py). Each: {"name": str,
+    # "token_sha256": 64 hex chars, "offices": None | tuple[str, ...], "statuses": tuple[str, ...]}.
+    # Empty = the API is switched off. Generate with: python -m server.hash_password --api-token NAME
+    api_tokens: tuple = ()
+
 
 def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
     with open(config_path, "r", encoding="utf-8") as f:
@@ -178,6 +195,9 @@ def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
     office_groups = _load_office_groups(raw)
     _validate_office_timezones(office_groups)
     _validate_office_networks(office_groups)
+
+    users = _load_users(raw, admin_password_hash, list(office_groups.keys()))
+    api_tokens = _load_api_tokens(raw, list(office_groups.keys()))
 
     return Settings(
         udp_port=int(raw.get("udp_port", 5140)),
@@ -195,4 +215,108 @@ def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
         web_secret_key=web_secret_key,
         admin_username=raw.get("admin_username", "admin"),
         admin_password_hash=admin_password_hash,
+        users=users,
+        office_day_min_hours=float(raw.get("office_day_min_hours", 1.0)),
+        api_tokens=api_tokens,
     )
+
+
+_VALID_ROLES = ("admin", "assistant")
+
+
+def _load_users(raw: dict, legacy_admin_hash: str, office_names: list[str]) -> tuple:
+    """Parses config "users" (+ the legacy single admin) into a validated tuple of dicts.
+    Raises RuntimeError on a malformed entry, a bad role, an unknown office name or a
+    duplicate username (fail fast at startup, same as the other config checks)."""
+    users: list[dict] = []
+    seen: set[str] = set()
+    for entry in raw.get("users") or []:
+        if not isinstance(entry, dict):
+            raise RuntimeError("config.json: every item of \"users\" must be an object.")
+        username = str(entry.get("username") or "").strip()
+        password_hash = str(entry.get("password_hash") or "").strip()
+        role = str(entry.get("role") or "").strip().lower()
+        if not username or not password_hash:
+            raise RuntimeError("config.json: every user needs \"username\" and \"password_hash\".")
+        if role not in _VALID_ROLES:
+            raise RuntimeError(
+                f"config.json: user {username!r} has role {role!r}; allowed: {', '.join(_VALID_ROLES)}."
+            )
+        if username.lower() in seen:
+            raise RuntimeError(f"config.json: duplicate username {username!r}.")
+        seen.add(username.lower())
+
+        offices = entry.get("offices")
+        if offices is None or offices == "*" or role == "admin":
+            scope = None
+        else:
+            if isinstance(offices, str):
+                offices = [offices]
+            if not isinstance(offices, list) or not offices:
+                raise RuntimeError(f"config.json: user {username!r}: \"offices\" must be a non-empty list or \"*\".")
+            if "*" in offices:
+                scope = None
+            else:
+                unknown = [o for o in offices if o not in office_names]
+                if unknown:
+                    raise RuntimeError(
+                        f"config.json: user {username!r}: unknown office(s) {unknown}; "
+                        f"configured offices: {office_names}."
+                    )
+                scope = tuple(offices)
+        users.append({"username": username, "password_hash": password_hash, "role": role, "offices": scope})
+
+    legacy_name = str(raw.get("admin_username", "admin")).strip()
+    if legacy_admin_hash and legacy_name.lower() not in seen:
+        users.append({"username": legacy_name, "password_hash": legacy_admin_hash, "role": "admin", "offices": None})
+    return tuple(users)
+
+
+_API_STATUSES = ("vacation", "sick", "trip", "remote")
+
+
+def _load_api_tokens(raw: dict, office_names: list[str]) -> tuple:
+    """Validates config "api_tokens" (fail fast at startup like the other checks)."""
+    out: list[dict] = []
+    seen: set[str] = set()
+    for entry in raw.get("api_tokens") or []:
+        if not isinstance(entry, dict):
+            raise RuntimeError("config.json: every item of \"api_tokens\" must be an object.")
+        name = str(entry.get("name") or "").strip()
+        digest = str(entry.get("token_sha256") or "").strip().lower()
+        if not name:
+            raise RuntimeError("config.json: every api_tokens item needs a \"name\".")
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise RuntimeError(
+                f"config.json: api token {name!r}: \"token_sha256\" must be 64 hex characters "
+                f"(use: python -m server.hash_password --api-token {name})."
+            )
+        if name.lower() in seen or any(o["token_sha256"] == digest for o in out):
+            raise RuntimeError(f"config.json: duplicate api token {name!r}.")
+        seen.add(name.lower())
+        offices = entry.get("offices")
+        if offices is None or offices == "*":
+            scope = None
+        else:
+            if isinstance(offices, str):
+                offices = [offices]
+            if not isinstance(offices, list) or not offices:
+                raise RuntimeError(f"config.json: api token {name!r}: \"offices\" must be a non-empty list or \"*\".")
+            if "*" in offices:
+                scope = None
+            else:
+                unknown = [o for o in offices if o not in office_names]
+                if unknown:
+                    raise RuntimeError(
+                        f"config.json: api token {name!r}: unknown office(s) {unknown}; configured offices: {office_names}."
+                    )
+                scope = tuple(offices)
+        statuses = entry.get("statuses")
+        if statuses is None:
+            statuses = list(_API_STATUSES)
+        if not isinstance(statuses, list) or not statuses or any(s not in _API_STATUSES for s in statuses):
+            raise RuntimeError(
+                f"config.json: api token {name!r}: \"statuses\" must be a non-empty list from {list(_API_STATUSES)}."
+            )
+        out.append({"name": name, "token_sha256": digest, "offices": scope, "statuses": tuple(statuses)})
+    return tuple(out)

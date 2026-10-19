@@ -1,8 +1,16 @@
 """
-The web dashboard: a small Flask app with exactly two pages behind a login —
+The web dashboard: a small Flask app behind a login. Two kinds of accounts (config "users"):
 
-  /          "who's in the office right now" + today's hours so far
-  /reports   generate a report for any period and download it immediately
+  admin      everything:
+               /          "who's in the office right now" + today's hours so far
+               /reports   generate any report for any period and download it immediately
+               plus the assistant pages below
+  assistant  ONLY the attendance pages (see server/attendance_web.py), optionally limited to
+             one or more offices (config "offices"; none = all offices):
+               /attendance  generate/download the weekly attendance report (nothing else)
+               /employees   the people list, new logins -> names
+               /calendar    vacation / sick leave / business trips / remote days, office holidays
+             The dashboard, /reports and every other report are closed to this role.
 
 There is no more automatic weekly export to an SMB share (earlier versions of this
 project had that); this replaces it. Reports are still saved locally under
@@ -14,6 +22,7 @@ from __future__ import annotations
 
 import functools
 import re
+import secrets
 import sys
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -35,6 +44,7 @@ from flask import (  # noqa: E402
 from werkzeug.security import check_password_hash  # noqa: E402
 
 from server import report  # noqa: E402
+from server.attendance_db import AttendanceStore  # noqa: E402
 from server.db import PresenceRepository  # noqa: E402
 from server.settings import DEFAULT_CONFIG_PATH, Settings, load_settings  # noqa: E402
 
@@ -62,18 +72,33 @@ def create_app(settings: Settings | None = None) -> Flask:
             "web_secret_key is not set in config.json. Generate one with: "
             "python -c \"import secrets; print(secrets.token_hex(32))\" and put it there."
         )
-    if not settings.admin_password_hash:
+    if not any(u["role"] == "admin" for u in settings.users):
         raise RuntimeError(
-            "admin_password_hash is not set in config.json. Run: python -m server.hash_password"
+            "No admin account configured. Set admin_password_hash in config.json "
+            "(python -m server.hash_password) or add a user with role \"admin\" to \"users\"."
         )
 
     app = Flask(__name__)
     app.secret_key = settings.web_secret_key
 
-    repository = PresenceRepository(settings.database_path, office_groups=settings.office_groups)
-    tz = ZoneInfo(settings.timezone)
+    repository = PresenceRepository(
+        settings.database_path, office_groups=settings.office_groups, default_timezone=settings.timezone
+    )
+    tz = ZoneInfo(settings.timezone)  # fallback/reference tz: report period boundaries, /reports date pickers
+
+    users_by_name = {u["username"].lower(): u for u in settings.users}
+    # Verified against when the username is unknown, so a wrong username and a wrong
+    # password take about the same time.
+    _dummy_hash = next(iter(users_by_name.values()))["password_hash"]
+
+    store = AttendanceStore(settings.database_path)
+
+    def _home_for(role: str) -> str:
+        return url_for("dashboard") if role == "admin" else url_for("attendance_page")
 
     def login_required(view):
+        """Any logged-in account (admin or assistant)."""
+
         @functools.wraps(view)
         def wrapped(*args, **kwargs):
             if not session.get("logged_in"):
@@ -82,19 +107,68 @@ def create_app(settings: Settings | None = None) -> Flask:
 
         return wrapped
 
+    def admin_required(view):
+        """Admin only. An assistant who opens an admin page is sent to their own home page
+        (GET) or refused (anything else); they never see its content."""
+
+        @functools.wraps(view)
+        def wrapped(*args, **kwargs):
+            if not session.get("logged_in"):
+                return redirect(url_for("login", next=request.path))
+            if session.get("role") != "admin":
+                if request.method == "GET" and request.endpoint == "dashboard":
+                    return redirect(url_for("attendance_page"))
+                abort(403)
+            return view(*args, **kwargs)
+
+        return wrapped
+
+    # --- CSRF: one random token per session, required on every POST except /login.
+    def _csrf_token() -> str:
+        token = session.get("csrf_token")
+        if not token:
+            token = secrets.token_hex(16)
+            session["csrf_token"] = token
+        return token
+
+    app.jinja_env.globals["csrf_token"] = _csrf_token
+
+    @app.before_request
+    def _check_csrf():
+        if request.method != "POST" or request.endpoint == "login_submit":
+            return None
+        sent = request.form.get("csrf_token") or request.headers.get("X-CSRF-Token") or ""
+        expected = session.get("csrf_token") or ""
+        if not expected or not secrets.compare_digest(sent, expected):
+            abort(400, description="CSRF token missing or invalid. Reload the page and try again.")
+        return None
+
     @app.get("/login")
     def login():
         return render_template("login.html")
 
     @app.post("/login")
     def login_submit():
-        username = request.form.get("username", "")
+        username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
-        if username == settings.admin_username and check_password_hash(settings.admin_password_hash, password):
+        user = users_by_name.get(username.lower())
+        password_ok = check_password_hash(user["password_hash"] if user else _dummy_hash, password)
+        if user and password_ok:
+            session.clear()
             session["logged_in"] = True
-            session["username"] = username
-            next_url = request.args.get("next") or url_for("dashboard")
-            return redirect(next_url)
+            session["username"] = user["username"]
+            session["role"] = user["role"]
+            # None = every office; otherwise the assistant only works with these offices.
+            session["offices"] = list(user["offices"]) if user.get("offices") else None
+            session["csrf_token"] = secrets.token_hex(16)
+            next_url = request.args.get("next") or ""
+            # Only same-site relative paths (no "//host", no schemes), and not an admin-only
+            # page for an assistant.
+            if not (next_url.startswith("/") and not next_url.startswith("//") and "\\" not in next_url):
+                next_url = ""
+            if user["role"] != "admin" and next_url and not next_url.startswith(("/attendance", "/employees", "/calendar")):
+                next_url = ""
+            return redirect(next_url or _home_for(user["role"]))
         flash("Неверный логин или пароль.")
         return redirect(url_for("login"))
 
@@ -104,78 +178,182 @@ def create_app(settings: Settings | None = None) -> Flask:
         return redirect(url_for("login"))
 
     @app.get("/")
-    @login_required
+    @admin_required
     def dashboard():
         now_utc = datetime.now(timezone.utc)
-        now_local = datetime.now(tz)
         online_cutoff = now_utc - timedelta(minutes=settings.online_threshold_minutes)
         lookback_cutoff = now_utc - timedelta(hours=24)
 
-        latest = repository.get_latest_heartbeats(lookback_cutoff)
+        # Office and remote are deduplicated INDEPENDENTLY, so a person who worked from
+        # home in the morning and then came to the office appears in BOTH tables, each
+        # row carrying only that category's own hours (office hours in the office table,
+        # remote hours in "Удалёнка"). Within the office list a person still appears
+        # once (the office of their most recent office packet — see v3.8), and within the
+        # remote list once as well. get_latest_heartbeats() and
+        # get_latest_remote_heartbeats() both return rows sorted by last_seen_utc
+        # descending, so keeping the first (domain, user) occurrence keeps the latest.
+        latest_office_all = repository.get_latest_heartbeats(lookback_cutoff)
+        latest_remote_all = repository.get_latest_remote_heartbeats(lookback_cutoff)
 
-        today_start_local = _business_day_start(now_local)
-        today_start_utc = today_start_local.astimezone(timezone.utc)
-        today_events = repository.get_events(today_start_utc, now_utc)
-        # Not build_breakdown()'s calendar-day buckets: the business day starts at 04:00,
-        # so for the couple of hours after midnight "today" spans two calendar dates.
-        # office_lookup keys sessions per (domain, user, office) so a same-day appearance
-        # in two different offices is never blended into one continuous-looking block.
+        def _first_per_user(rows: list) -> list:
+            seen: set[tuple[str, str]] = set()
+            kept: list = []
+            for h in rows:
+                user_key = (h.domain, h.user)
+                if user_key in seen:
+                    continue
+                seen.add(user_key)
+                kept.append(h)
+            return kept
+
+        latest_office = _first_per_user(latest_office_all)
+        latest_remote = _first_per_user(latest_remote_all)
+
+        # Each office's "today" starts at 04:00 in ITS OWN local time, not one shared
+        # instant — Moscow's business day and Hong Kong's business day begin several
+        # hours apart in absolute UTC terms. Compute every configured office's own
+        # cutoff, query from the earliest of them (so nothing is missed), then filter
+        # each event against its own office's specific cutoff below. Remote rows use the
+        # same per-office cutoffs, keyed by their HOME office.
+        office_names = repository.office_group_order()
+        office_day_start_utc: dict[str, datetime] = {}
+        for name in office_names:
+            office_tz = ZoneInfo(repository.office_timezone(name))
+            office_day_start_utc[name] = _business_day_start(now_utc.astimezone(office_tz)).astimezone(timezone.utc)
+        fallback_day_start_utc = _business_day_start(now_utc.astimezone(tz)).astimezone(timezone.utc)
+        query_start_utc = min(office_day_start_utc.values()) if office_day_start_utc else fallback_day_start_utc
+
+        candidate_events = repository.get_events(query_start_utc, now_utc)
+        candidate_remote_events = repository.get_remote_events(query_start_utc, now_utc)
+
+        def _within_own_business_day(evt) -> bool:
+            office_name = repository.office_group_for_ip(evt.source_ip)
+            cutoff = office_day_start_utc.get(office_name, fallback_day_start_utc)
+            return evt.received_at_utc >= cutoff
+
+        def _within_own_business_day_remote(evt) -> bool:
+            home_office = repository.remote_home_office_for_host(evt.host)
+            cutoff = office_day_start_utc.get(home_office, fallback_day_start_utc)
+            return evt.received_at_utc >= cutoff
+
+        today_events = [evt for evt in candidate_events if _within_own_business_day(evt)]
+        today_remote_events = [evt for evt in candidate_remote_events if _within_own_business_day_remote(evt)]
+
+        # Not build_breakdown()'s calendar-day buckets: a business day starting at 04:00
+        # can span two calendar dates for the couple of hours after midnight.
+        # tz_lookup/office_lookup key everything per (domain, user, office) in that
+        # office's own timezone, so a same-day appearance in two different offices is
+        # never blended into one continuous-looking block, and each office's hours are
+        # computed — and will be displayed — in its own local time.
         sessions_by_user, _hosts_by_user = report.build_user_sessions(
             today_events,
-            tz,
+            repository.timezone_for_ip,
             settings.interval_minutes,
             settings.pause_threshold_minutes,
-            office_lookup=repository.office_group_for_host,
+            office_lookup=repository.office_group_for_ip,
         )
 
         first_seen_utc: dict[tuple, datetime] = {}
         for evt in today_events:
-            key = (evt.domain, evt.user, repository.office_group_for_host(evt.host))
+            key = (evt.domain, evt.user, repository.office_group_for_ip(evt.source_ip))
             if key not in first_seen_utc or evt.received_at_utc < first_seen_utc[key]:
                 first_seen_utc[key] = evt.received_at_utc
 
-        office_index = {name: i for i, name in enumerate(repository.office_group_order())}
+        # Remote sessions/first-seen are computed the same way, but grouped by HOSTNAME
+        # (not source IP, which is meaningless for a remote computer) — see
+        # report._build_remote_activity_sheet()'s docstring for why this can't just reuse
+        # build_user_sessions() with office_lookup/tz_lookup.
+        remote_timestamps_by_key: dict[tuple, list[datetime]] = {}
+        for evt in today_remote_events:
+            home_office = repository.remote_home_office_for_host(evt.host)
+            home_tz = ZoneInfo(repository.office_timezone(home_office))
+            key = (evt.domain, evt.user, home_office)
+            remote_timestamps_by_key.setdefault(key, []).append(evt.received_at_utc.astimezone(home_tz))
 
-        rows = []
-        for h in latest:
-            office_name = repository.office_group_for_host(h.host)
-            key = (h.domain, h.user, office_name)
+        remote_sessions_by_user: dict[tuple, tuple] = {}
+        for key, timestamps in remote_timestamps_by_key.items():
+            timestamps.sort()
+            remote_sessions_by_user[key] = report.build_sessions(
+                timestamps, settings.interval_minutes, settings.pause_threshold_minutes
+            )
+
+        remote_first_seen_utc: dict[tuple, datetime] = {}
+        for evt in today_remote_events:
+            home_office = repository.remote_home_office_for_host(evt.host)
+            key = (evt.domain, evt.user, home_office)
+            if key not in remote_first_seen_utc or evt.received_at_utc < remote_first_seen_utc[key]:
+                remote_first_seen_utc[key] = evt.received_at_utc
+
+        office_index = {name: i for i, name in enumerate(office_names)}
+
+        def _build_row(h, host_tz, key: tuple, sessions_map: dict, first_seen_map: dict) -> dict:
             display_user = f"{h.domain}\\{h.user}" if h.domain else h.user
             is_online = h.last_seen_utc >= online_cutoff
             minutes_ago = max(0, round((now_utc - h.last_seen_utc).total_seconds() / 60))
 
-            sessions, _pauses = sessions_by_user.get(key, ([], []))
+            sessions, _pauses = sessions_map.get(key, ([], []))
             hours_today = round(sum((s.duration for s in sessions), timedelta()).total_seconds() / 3600, 2)
 
-            first_seen = first_seen_utc.get(key)
-            first_seen_today_local = first_seen.astimezone(tz).strftime("%H:%M") if first_seen else "—"
+            first_seen = first_seen_map.get(key)
+            first_seen_today_local = first_seen.astimezone(host_tz).strftime("%H:%M") if first_seen else "—"
 
-            rows.append(
-                {
-                    "user": display_user,
-                    "host": h.host,
-                    "office": office_name or "—",
-                    "office_sort": office_index.get(office_name, len(office_index)),
-                    "online": is_online,
-                    "last_seen_local": h.last_seen_utc.astimezone(tz).strftime("%H:%M"),
-                    "minutes_ago": minutes_ago,
-                    "first_seen_today": first_seen_today_local,
-                    "hours_today": hours_today,
-                }
+            return {
+                "user": display_user,
+                "host": h.host,
+                "online": is_online,
+                "last_seen_local": h.last_seen_utc.astimezone(host_tz).strftime("%H:%M"),
+                "minutes_ago": minutes_ago,
+                "first_seen_today": first_seen_today_local,
+                "hours_today": hours_today,
+            }
+
+        # One separate table per configured office (in configured order), each holding
+        # only that office's own current/last-seen people — not one shared table with an
+        # "Office" column, per explicit request.
+        rows_by_office: dict[str | None, list[dict]] = {name: [] for name in office_names}
+        for h in latest_office:
+            office_name = repository.office_group_for_ip(h.source_ip)
+            host_tz = repository.timezone_for_ip(h.source_ip)
+            key = (h.domain, h.user, office_name)
+            rows_by_office.setdefault(office_name, []).append(
+                _build_row(h, host_tz, key, sessions_by_user, first_seen_utc)
             )
 
-        rows.sort(key=lambda r: (r["office_sort"], not r["online"], r["user"]))
+        office_tables = []
+        for name in office_names:
+            table_rows = sorted(rows_by_office.get(name, []), key=lambda r: (not r["online"], r["user"]))
+            office_tables.append({"name": name, "rows": table_rows})
+        # Edge case: office_groups misconfigured (empty) — office_group_for_ip() then
+        # returns None for everyone, and office_names is []. Surface those rows in one
+        # unlabeled table instead of silently dropping them.
+        unlabeled_rows = rows_by_office.get(None, [])
+        if unlabeled_rows and None not in office_index:
+            office_tables.append({"name": None, "rows": sorted(unlabeled_rows, key=lambda r: (not r["online"], r["user"]))})
+
+        # Separate "Удалёнка" table, each row carrying its own home office (for display
+        # and as a hint of which timezone its times are in) rather than being mixed row
+        # by row into any office's own table.
+        remote_rows = []
+        for h in latest_remote:
+            home_office = repository.remote_home_office_for_host(h.host)
+            home_tz = ZoneInfo(repository.office_timezone(home_office))
+            key = (h.domain, h.user, home_office)
+            row = _build_row(h, home_tz, key, remote_sessions_by_user, remote_first_seen_utc)
+            row["home_office"] = home_office or "—"
+            row["home_office_sort"] = office_index.get(home_office, len(office_index))
+            remote_rows.append(row)
+        remote_rows.sort(key=lambda r: (r["home_office_sort"], not r["online"], r["user"]))
 
         return render_template(
             "dashboard.html",
-            rows=rows,
-            today_str=today_start_local.strftime("%d.%m.%Y") + " (рабочий день с 04:00)",
+            office_tables=office_tables,
+            remote_rows=remote_rows,
             online_threshold_minutes=settings.online_threshold_minutes,
-            generated_at=datetime.now(tz).strftime("%H:%M:%S"),
+            generated_at=datetime.now(tz).strftime("%H:%M:%S %Z"),
         )
 
     @app.get("/reports")
-    @login_required
+    @admin_required
     def reports_page():
         preset = request.args.get("preset")
         today_local = datetime.now(tz).date()
@@ -203,7 +381,7 @@ def create_app(settings: Settings | None = None) -> Flask:
         )
 
     @app.post("/reports/generate")
-    @login_required
+    @admin_required
     def generate_report_route():
         date_from_str = request.form.get("date_from", "")
         date_to_str = request.form.get("date_to", "")
@@ -225,6 +403,7 @@ def create_app(settings: Settings | None = None) -> Flask:
         )
 
         events = repository.get_events(period_start_utc, period_end_utc)
+        remote_events = repository.get_remote_events(period_start_utc, period_end_utc)
         other_events = repository.get_other_activity_events(period_start_utc, period_end_utc)
         local_path = report.generate_report(
             events,
@@ -235,14 +414,18 @@ def create_app(settings: Settings | None = None) -> Flask:
             settings.timezone,
             settings.local_output_folder,
             other_events=other_events,
-            office_lookup=repository.office_group_for_host,
+            office_lookup=repository.office_group_for_ip,
             office_order=repository.office_group_order(),
+            tz_lookup=repository.timezone_for_ip,
+            remote_events=remote_events,
+            host_office_lookup=repository.remote_home_office_for_host,
+            host_tz_lookup=repository.remote_timezone_for_host,
         )
 
         return send_file(local_path, as_attachment=True, download_name=Path(local_path).name)
 
     @app.get("/reports/download/<path:filename>")
-    @login_required
+    @admin_required
     def download_existing_report(filename: str):
         # Only ever serve files matching our own naming pattern, straight out of the
         # configured output folder — never take the path from the request directly.
@@ -252,6 +435,20 @@ def create_app(settings: Settings | None = None) -> Flask:
         if not full_path.is_file():
             abort(404)
         return send_file(full_path, as_attachment=True, download_name=filename)
+
+    from server.attendance_web import register_attendance_routes  # noqa: E402
+
+    register_attendance_routes(
+        app,
+        settings=settings,
+        repository=repository,
+        store=store,
+        login_required=login_required,
+    )
+
+    from server.status_api import register_status_api  # noqa: E402
+
+    register_status_api(app, settings=settings, repository=repository, store=store)
 
     return app
 
