@@ -4,10 +4,13 @@ Read-only status API for other internal systems (an intranet portal, a bot, …)
     GET /api/v1/status/today                       all offices the token may see
     GET /api/v1/status/today?office=Дубай          one office
     GET /api/v1/status/today?status=vacation,sick  only these statuses
+    GET /api/v1/vacations[?office=..][&from=YYYY-MM-DD][&to=YYYY-MM-DD]   every vacation, not just today's
     Authorization: Bearer <token>
 
 Answers "who is NOT in the office today because of a manual mark made on the calendar page":
-vacation, sick leave, business trip, remote. People who are in the office (or have no mark)
+vacation, sick leave, business trip, remote — plus "late" (Late arrival, with a reason), a purely
+informational mark that is not counted anywhere else (reports and percentages ignore it); a person
+can therefore appear twice (e.g. remote and late). People who are in the office (or have no mark)
 are never listed. "Today" is the current date in each office's own timezone, so Dubai/Hong
 Kong may already be on the next day while Moscow is not. Weekends and office holidays are
 non-working days (nothing is listed, except a remote mark someone made on purpose).
@@ -35,7 +38,7 @@ from flask import Response, abort, request
 
 from server.attendance_db import UI_LABELS
 
-API_STATUSES = ("vacation", "sick", "trip", "remote")
+API_STATUSES = ("vacation", "sick", "trip", "remote", "late")  # "late" = Late arrival (informational)
 _ABSENCE_ONLY = ("vacation", "sick", "trip")  # masked by an office holiday (same as the report)
 
 _FAIL_LIMIT = 10
@@ -63,6 +66,13 @@ class _FailureLimiter:
             self._fails.setdefault(ip, []).append(time.monotonic())
             if len(self._fails) > 5000:  # never grow without bound
                 self._fails.clear()
+
+
+def _parse_day(value: str):
+    try:
+        return date.fromisoformat((value or "").strip())
+    except ValueError:
+        return None
 
 
 def _json(payload: dict, status: int = 200) -> Response:
@@ -130,6 +140,7 @@ def register_status_api(app, *, settings, repository, store) -> None:
             lo, hi = min(today_by_office.values()), max(today_by_office.values())
             absences = store.get_absences(lo, hi)
             holidays = store.get_holidays(lo, hi)
+            late_marks = store.get_late(lo, hi) if "late" in statuses else {}
             people = [e for e in store.list_employees() if e.office in allowed]
             people.sort(key=lambda e: (e.sort_order, e.full_name))
             for office in allowed:
@@ -144,21 +155,71 @@ def register_status_api(app, *, settings, repository, store) -> None:
                 if not working:
                     continue
                 for e in (p for p in people if p.office == office):
-                    kind = absences.get((e.id, today))
-                    if kind not in statuses:
-                        continue
-                    if holiday is not None and kind in _ABSENCE_ONLY:
-                        continue
                     if e.start_date and today < e.start_date:
                         continue
-                    counts[kind] += 1
-                    employees_out.append({
-                        "name": e.full_name, "office": e.office, "dep": e.dep, "job_title": e.job_title,
-                        "status": kind, "status_label": UI_LABELS[kind],
-                    })
+                    kind = absences.get((e.id, today))
+                    if kind in statuses and not (holiday is not None and kind in _ABSENCE_ONLY):
+                        counts[kind] += 1
+                        employees_out.append({
+                            "name": e.full_name, "office": e.office, "dep": e.dep, "job_title": e.job_title,
+                            "status": kind, "status_label": UI_LABELS[kind],
+                        })
+                    reason = late_marks.get((e.id, today))
+                    if reason is not None:
+                        counts["late"] += 1
+                        employees_out.append({
+                            "name": e.full_name, "office": e.office, "dep": e.dep, "job_title": e.job_title,
+                            "status": "late", "status_label": "Late arrival", "reason": reason,
+                        })
         return _json({
             "generated_at": now_utc.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
             "offices": offices_out,
             "employees": employees_out,
             "counts": counts,
+        })
+
+    @app.get("/api/v1/vacations")
+    def api_vacations():
+        """Every vacation (merged periods) of the offices the token may see. By default the
+        ones that are running now or still ahead (end >= today of the person's office); pass
+        from=YYYY-MM-DD (e.g. from=2000-01-01) to include past ones, to=YYYY-MM-DD to cut the future."""
+        token = authenticate()
+        if "vacation" not in token["statuses"]:
+            return _json({"error": "forbidden_status"}, 403)
+        allowed = [o for o in known_offices if token["offices"] is None or o in token["offices"]]
+        wanted = request.args.get("office", "").strip()
+        if wanted:
+            if wanted not in known_offices:
+                return _json({"error": "unknown_office", "offices": allowed}, 400)
+            if wanted not in allowed:
+                return _json({"error": "forbidden_office"}, 403)
+            allowed = [wanted]
+        raw_from, raw_to = request.args.get("from", "").strip(), request.args.get("to", "").strip()
+        d_from, d_to = _parse_day(raw_from), _parse_day(raw_to)
+        if (raw_from and d_from is None) or (raw_to and d_to is None):
+            return _json({"error": "bad_date", "hint": "use YYYY-MM-DD"}, 400)
+
+        now_utc = datetime.now(timezone.utc)
+        today_by_office = {o: now_utc.astimezone(ZoneInfo(repository.office_timezone(o))).date() for o in allowed}
+        people = {e.id: e for e in store.list_employees() if e.office in allowed}
+        out = []
+        for emp_id, first, last, count in store.vacation_periods():
+            e = people.get(emp_id)
+            if e is None:
+                continue
+            today = today_by_office[e.office]
+            if last < (d_from or today) or (d_to is not None and first > d_to):
+                continue
+            state = "current" if first <= today <= last else ("upcoming" if first > today else "past")
+            out.append({
+                "name": e.full_name, "office": e.office, "dep": e.dep, "job_title": e.job_title,
+                "start": first.isoformat(), "end": last.isoformat(), "days": count, "state": state,
+            })
+        out.sort(key=lambda v: (v["start"], v["name"]))
+        return _json({
+            "generated_at": now_utc.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+            "from": d_from.isoformat() if d_from else None,
+            "to": d_to.isoformat() if d_to else None,
+            "vacations": out,
+            "counts": {s: sum(1 for v in out if v["state"] == s) for s in ("current", "upcoming", "past")},
         })

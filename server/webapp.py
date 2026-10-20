@@ -80,6 +80,8 @@ def create_app(settings: Settings | None = None) -> Flask:
 
     app = Flask(__name__)
     app.secret_key = settings.web_secret_key
+    if hasattr(app, "json"):
+        app.json.ensure_ascii = False  # Cyrillic stays readable (and ~3x smaller) in the calendar's embedded JSON
 
     repository = PresenceRepository(
         settings.database_path, office_groups=settings.office_groups, default_timezone=settings.timezone

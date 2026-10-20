@@ -5,77 +5,76 @@
 {% block content %}
 <div class="page-header">
     <h1>Календарь отметок</h1>
-    <p class="muted">Отпуска, больничные, командировки и удалёнку можно вносить на любые месяцы вперёд. Выберите тип, затем нажмите на день сотрудника — или протяните мышью по нескольким дням в его строке.</p>
+    <p class="muted">Календарь открывается на сегодняшнем дне — он стоит рядом с именем сотрудника; прокручивайте вправо (будущее) и влево (прошлое): доступно 3 месяца назад и 4 вперёд, дальше — кнопкой «Перейти». <b>Правая кнопка мыши</b> по дню (или по выделенным протяжкой дням) открывает меню отметок; можно и выбрать тип в палитре и кликать/протягивать по дням.</p>
 </div>
 
 <div class="cal-nav">
-    <a href="{{ url_for('calendar_page', year=prev[0], month=prev[1], office=office_filter) }}">← {{ months_ru[prev[1]-1]|capitalize }}</a>
-    <form method="get" action="{{ url_for('calendar_page') }}" class="inline-form">
-        <select name="month">{% for m in months_ru %}<option value="{{ loop.index }}" {{ 'selected' if loop.index == month else '' }}>{{ m|capitalize }}</option>{% endfor %}</select>
-        <select name="year">{% for y in years %}<option value="{{ y }}" {{ 'selected' if y == year else '' }}>{{ y }}</option>{% endfor %}</select>
-        <select name="office">
-            <option value="">Все офисы</option>
-            {% for o in offices %}<option value="{{ o }}" {{ 'selected' if o == office_filter else '' }}>{{ o }}</option>{% endfor %}
-        </select>
-        <button type="submit">Показать</button>
-    </form>
-    <a href="{{ url_for('calendar_page', year=next[0], month=next[1], office=office_filter) }}">{{ months_ru[next[1]-1]|capitalize }} →</a>
+    <div class="cal-jump">
+        <button type="button" class="nav-btn" data-shift="-3">« 3 мес.</button>
+        <button type="button" class="nav-btn" data-shift="-1">‹ месяц</button>
+        <button type="button" class="nav-btn nav-today" data-shift="today">Сегодня</button>
+        <button type="button" class="nav-btn" data-shift="1">месяц ›</button>
+        <button type="button" class="nav-btn" data-shift="3">3 мес. »</button>
+    </div>
+    <div class="cal-jump">
+        <label>Перейти к дате <input type="date" id="jump-date" value="{{ anchor.isoformat() }}"></label>
+        <button type="button" class="nav-btn" id="jump-go">Перейти</button>
+        <form method="get" action="{{ url_for('calendar_page') }}" class="inline-form">
+            <input type="hidden" name="center" value="{{ anchor.isoformat() }}">
+            <select name="office" onchange="this.form.submit()">
+                <option value="">Все офисы</option>
+                {% for o in offices %}<option value="{{ o }}" {{ 'selected' if o == office_filter else '' }}>{{ o }}</option>{% endfor %}
+            </select>
+        </form>
+    </div>
 </div>
-
-<h2 class="cal-title">{{ month_name|capitalize }} {{ year }}</h2>
 
 <div class="palette" id="palette">
     {% for k in kinds %}
     <button type="button" class="pal kind-{{ k }}" data-kind="{{ k }}">{{ kind_labels[k] }}</button>
     {% endfor %}
+    <button type="button" class="pal kind-late-btn" data-kind="late" title="Опоздание: нигде не учитывается, только передаётся по API">Late arrival</button>
     <button type="button" class="pal kind-holiday" data-kind="holiday" title="Отмечается в строках «Праздники» вверху таблицы">Праздник офиса</button>
     <button type="button" class="pal pal-clear" data-kind="clear">Очистить</button>
+    <span class="muted" id="pal-hint">Тип не выбран — можно выделять дни и нажимать правую кнопку</span>
+</div>
+<div class="palette palette-2">
+    <label class="reason-box">Причина Late arrival
+        <select id="late-reason"></select>
+    </label>
+    <input type="text" id="reason-new" class="hol-name" maxlength="80" placeholder="Новая причина">
+    <button type="button" class="nav-btn" id="reason-add">Добавить причину</button>
+    <button type="button" class="nav-btn" id="reason-del" title="Удаляет причину из списка; уже сделанные отметки сохраняют текст">Удалить выбранную</button>
     <input type="text" id="hol-name" class="hol-name" maxlength="80" placeholder="Название праздника (необязательно)">
-    <span class="muted" id="pal-hint">Тип не выбран</span>
 </div>
 
-<div class="cal-scroll">
-<table class="cal" id="cal" data-year="{{ year }}" data-month="{{ month }}">
-    <thead>
-        <tr>
-            <th class="name-col">Сотрудник</th>
-            {% for d in days %}
-            <th class="day {{ 'weekend' if d.weekday() >= 5 else '' }} {{ 'today' if d == today else '' }}">{{ d.day }}<br><span class="dow">{{ ['пн','вт','ср','чт','пт','сб','вс'][d.weekday()] }}</span></th>
-            {% endfor %}
-        </tr>
-    </thead>
-    <tbody>
-    {% for ho in holiday_offices %}
-        <tr class="holiday-row" data-office="{{ ho }}">
-            <td class="name-col">Праздники — {{ ho }}</td>
-            {% for d in days %}
-            {% set hname = holidays.get(ho ~ ':' ~ d.isoformat()) %}
-            <td class="cell {{ 'kind-holiday' if hname is not none else '' }} {{ 'weekend' if d.weekday() >= 5 else '' }} {{ 'today' if d == today else '' }}"
-                data-day="{{ d.isoformat() }}" data-idx="{{ loop.index0 }}" {% if hname %}title="{{ hname }}"{% endif %}>{{ 'П' if hname is not none else '' }}</td>
-            {% endfor %}
-        </tr>
-    {% endfor %}
-    {% set ns = namespace(office=None) %}
-    {% for e in employees %}
-        {% if e.office != ns.office %}
-        {% set ns.office = e.office %}
-        <tr class="office-row"><td colspan="{{ days|length + 1 }}">{{ e.office }}</td></tr>
-        {% endif %}
-        <tr data-emp="{{ e.id }}" data-office="{{ e.office }}">
-            <td class="name-col" title="{{ e.job_title }}">{{ e.full_name }}</td>
-            {% for d in days %}
-            {% set kind = marks.get(e.id ~ ':' ~ d.isoformat()) %}
-            {% set hname = holidays.get(e.office ~ ':' ~ d.isoformat()) %}
-            <td class="cell {{ ('kind-' ~ kind) if kind else '' }} {{ 'hol' if hname is not none else '' }} {{ 'weekend' if d.weekday() >= 5 else '' }} {{ 'today' if d == today else '' }}"
-                data-day="{{ d.isoformat() }}" data-idx="{{ loop.index0 }}" {% if hname %}title="{{ hname }}"{% endif %}>{{ kind_short[kind] if kind else '' }}</td>
-            {% endfor %}
-        </tr>
-    {% endfor %}
-    </tbody>
-</table>
-</div>
+<div class="cal-scroll" id="cal-scroll"><table class="cal" id="cal"></table></div>
 {% if not employees %}<p class="muted">Нет сотрудников. Заполните список на странице «Сотрудники».</p>{% endif %}
 <p class="muted" id="cal-status"></p>
+
+<div class="ctx" id="ctx" hidden>
+    <div class="ctx-title" id="ctx-title"></div>
+    <div id="ctx-emp">
+        {% for k in kinds %}<button type="button" class="ctx-item kind-{{ k }}" data-act="{{ k }}">{{ kind_labels[k] }}</button>{% endfor %}
+        <div class="ctx-sep"></div>
+        <div class="ctx-late">
+            <div class="ctx-sub">Late arrival</div>
+            <select id="ctx-reason"></select>
+            <div class="ctx-row"><input type="text" id="ctx-reason-new" maxlength="80" placeholder="Новая причина"><button type="button" id="ctx-reason-add" title="Сохранить причину в список">＋</button></div>
+            <button type="button" class="ctx-item kind-late-btn" data-act="late">Отметить Late arrival</button>
+            <button type="button" class="ctx-item" data-act="late-clear">Снять Late arrival</button>
+        </div>
+        <div class="ctx-sep"></div>
+        <button type="button" class="ctx-item" data-act="clear">Очистить отметку</button>
+    </div>
+    <div id="ctx-hol" hidden>
+        <input type="text" id="ctx-hol-name" maxlength="80" placeholder="Название праздника">
+        <button type="button" class="ctx-item kind-holiday" data-act="holiday">Отметить как праздник</button>
+        <button type="button" class="ctx-item" data-act="clear">Снять праздник</button>
+    </div>
+</div>
+
+<script type="application/json" id="cal-data">{{ cal_data|tojson }}</script>
 
 <h2>Внести период (в том числе на будущие месяцы)</h2>
 <form method="post" action="{{ url_for('calendar_range') }}" class="report-form wide-form">
@@ -91,7 +90,15 @@
     <label>Тип
         <select name="kind" required>
             {% for k in kinds %}<option value="{{ k }}" {{ 'selected' if k == 'vacation' else '' }}>{{ kind_labels[k] }}</option>{% endfor %}
+            <option value="late">Late arrival (опоздание, ни на что не влияет)</option>
+            <option value="late-clear">Снять Late arrival</option>
             <option value="clear">Очистить отметки</option>
+        </select>
+    </label>
+    <label>Причина (для Late arrival)
+        <select name="late_reason">
+            <option value="">— без причины —</option>
+            {% for r in reasons %}<option value="{{ r.text }}">{{ r.text }}</option>{% endfor %}
         </select>
     </label>
     <button type="submit">Применить</button>
@@ -128,96 +135,292 @@
 
 <script>
 (function () {
-    var SHORT = {{ kind_short|tojson }};
-    var LABEL = {{ kind_labels|tojson }};
+    var D = JSON.parse(document.getElementById('cal-data').textContent);
     var csrf = document.querySelector('meta[name="csrf-token"]').content;
     var table = document.getElementById('cal');
+    var wrap = document.getElementById('cal-scroll');
     var status = document.getElementById('cal-status');
     var hint = document.getElementById('pal-hint');
-    var kind = null, anchor = null, dragging = false;
+    var MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+    var DOW = ['вс','пн','вт','ср','чт','пт','сб'];
+    var DAY = 864e5;
+    function pad(n) { return (n < 10 ? '0' : '') + n; }
+    function isoOf(ms) { var d = new Date(ms); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); }
+    function msOf(iso) { return Date.parse(iso + 'T00:00:00Z'); }
+    function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+    function ru(iso) { return iso.slice(8, 10) + '.' + iso.slice(5, 7); }
 
-    document.getElementById('palette').addEventListener('click', function (ev) {
-        var b = ev.target.closest('button[data-kind]');
-        if (!b) return;
-        kind = b.dataset.kind;
-        document.querySelectorAll('#palette .pal').forEach(function (x) { x.classList.toggle('on', x === b); });
-        hint.textContent = kind === 'clear' ? 'Режим: очистка' : 'Режим: ' + (kind === 'holiday' ? 'Праздник офиса' : LABEL[kind]);
-    });
+    var t0 = msOf(D.first), N = Math.round((msOf(D.last) - t0) / DAY) + 1;
+    var days = [], dows = [];
+    for (var i = 0; i < N; i++) { days.push(isoOf(t0 + i * DAY)); dows.push(new Date(t0 + i * DAY).getUTCDay()); }
+    var emps = {};
+    D.employees.forEach(function (e) { emps[e.id] = e; });
 
-    function rowCells(tr) { return Array.prototype.slice.call(tr.querySelectorAll('td.cell')); }
-    function clearSel() { table.querySelectorAll('td.sel').forEach(function (c) { c.classList.remove('sel'); }); }
-    function selectRange(tr, a, b) {
-        clearSel();
-        var lo = Math.min(a, b), hi = Math.max(a, b);
-        rowCells(tr).forEach(function (c, i) { if (i >= lo && i <= hi) c.classList.add('sel'); });
+    // ---------------------------------------------------------------- model -> cell look
+    function look(tr, i) {
+        var day = days[i], cls = 'cell', text = '', title = '';
+        if (dows[i] === 0 || dows[i] === 6) cls += ' weekend';
+        if (day === D.today) cls += ' today';
+        if (tr.classList.contains('holiday-row')) {
+            var hn = (D.holidays[tr.dataset.office] || {})[day];
+            if (hn !== undefined) { cls += ' kind-holiday'; text = 'П'; title = hn; }
+        } else {
+            var id = tr.dataset.emp, kind = (D.marks[id] || {})[day], late = (D.late[id] || {})[day];
+            var hol = (D.holidays[tr.dataset.office] || {})[day];
+            if (hol !== undefined) { cls += ' hol'; title = 'Праздник' + (hol ? ': ' + hol : ''); }
+            if (kind) { cls += ' kind-' + kind; text = D.short[kind]; title = (title ? title + '; ' : '') + D.labels[kind]; }
+            if (late !== undefined) { cls += ' late'; if (!kind) text = 'LA'; title = (title ? title + '; ' : '') + 'Late arrival' + (late ? ': ' + late : ''); }
+        }
+        return { cls: cls, text: text, title: title };
+    }
+    function cellHtml(tr, i) {
+        var l = look(tr, i);
+        return '<td class="' + l.cls + '" data-i="' + i + '"' + (l.title ? ' title="' + esc(l.title) + '"' : '') + '>' + l.text + '</td>';
+    }
+    function repaint(td) {
+        var l = look(td.parentNode, +td.dataset.i);
+        td.className = l.cls + (td.classList.contains('sel') ? ' sel' : '');
+        td.textContent = l.text;
+        if (l.title) td.title = l.title; else td.removeAttribute('title');
     }
 
+    // ---------------------------------------------------------------- build the grid
+    function build() {
+        var h = ['<thead><tr class="r-month"><th class="name-col" rowspan="2">Сотрудник</th>'];
+        var s = 0;
+        while (s < N) {
+            var d = new Date(t0 + s * DAY), m = d.getUTCMonth(), y = d.getUTCFullYear(), e = s;
+            while (e + 1 < N) { var nd = new Date(t0 + (e + 1) * DAY); if (nd.getUTCMonth() !== m) break; e++; }
+            h.push('<th class="month" colspan="' + (e - s + 1) + '"><span class="m-label">' + MONTHS[m] + ' ' + y + '</span></th>');
+            s = e + 1;
+        }
+        h.push('<th class="pad" rowspan="2"></th>');
+        h.push('</tr><tr class="r-day">');
+        for (var i2 = 0; i2 < N; i2++) {
+            h.push('<th class="day' + ((dows[i2] === 0 || dows[i2] === 6) ? ' weekend' : '') + (days[i2] === D.today ? ' today' : '') +
+                   '" data-i="' + i2 + '">' + (+days[i2].slice(8)) + '<br><span class="dow">' + DOW[dows[i2]] + '</span></th>');
+        }
+        h.push('</tr></thead><tbody>');
+        var tmp = document.createElement('tr');
+        D.holidayOffices.forEach(function (o) {
+            tmp.className = 'holiday-row'; tmp.dataset.office = o;
+            h.push('<tr class="holiday-row" data-office="' + esc(o) + '"><td class="name-col">Праздники — ' + esc(o) + '</td>');
+            for (var i3 = 0; i3 < N; i3++) h.push(cellHtml(tmp, i3));
+            h.push('<td class="pad"></td></tr>');
+        });
+        var cur = null;
+        D.employees.forEach(function (e) {
+            if (e.office !== cur) { cur = e.office; h.push('<tr class="office-row"><td colspan="' + (N + 1) + '"><span class="office-label">' + esc(cur) + '</span></td></tr>'); }
+            tmp.className = ''; tmp.dataset.emp = e.id; tmp.dataset.office = e.office;
+            h.push('<tr data-emp="' + e.id + '" data-office="' + esc(e.office) + '"><td class="name-col" title="' + esc(e.job) + '">' + esc(e.name) + '</td>');
+            for (var i4 = 0; i4 < N; i4++) h.push(cellHtml(tmp, i4));
+            h.push('<td class="pad"></td></tr>');
+        });
+        h.push('</tbody>');
+        table.innerHTML = h.join('');
+    }
+    build();
+    // Blank space after the last day, so that any date (even the very last one) can be scrolled
+    // right up against the name column.
+    table.style.setProperty('--namew', (table.querySelector('th.name-col').offsetWidth + 6) + 'px');
+    function setPad() { table.style.setProperty('--pad', Math.max(0, wrap.clientWidth - table.querySelector('th.name-col').offsetWidth - 2) + 'px'); }
+    setPad(); window.addEventListener('resize', setPad);
+
+    // ---------------------------------------------------------------- scrolling: a date right next to the names
+    function nameWidth() { return table.querySelector('th.name-col').offsetWidth; }
+    function colIndexAt(scrollLeft) {
+        var th = table.querySelector('th.day'); var w = th ? th.getBoundingClientRect().width : 27;
+        return Math.max(0, Math.min(N - 1, Math.round(scrollLeft / w)));
+    }
+    function scrollToIndex(i, smooth) {
+        var th = table.querySelector('th.day[data-i="' + i + '"]');
+        if (!th) return;
+        wrap.scrollTo({ left: Math.max(0, th.offsetLeft - nameWidth()), behavior: smooth ? 'smooth' : 'auto' });
+    }
+    function indexOfDate(iso) { var k = Math.round((msOf(iso) - t0) / DAY); return (k >= 0 && k < N) ? k : -1; }
+    function reloadAt(iso) {
+        var u = new URL(window.location.href);
+        u.searchParams.set('center', iso); u.searchParams.delete('year'); u.searchParams.delete('month');
+        window.location.href = u.toString();
+    }
+    function gotoDate(iso) { var k = indexOfDate(iso); if (k < 0) reloadAt(iso); else scrollToIndex(k, true); }
+    function shiftMonths(iso, n) {
+        var d = new Date(msOf(iso)), y = d.getUTCFullYear(), m = d.getUTCMonth() + n, day = d.getUTCDate();
+        y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+        var last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+        return isoOf(Date.UTC(y, m, Math.min(day, last)));
+    }
+    document.querySelector('.cal-nav').addEventListener('click', function (ev) {
+        var b = ev.target.closest('button'); if (!b) return;
+        if (b.id === 'jump-go') { var v = document.getElementById('jump-date').value; if (v) gotoDate(v); return; }
+        if (!b.dataset.shift) return;
+        if (b.dataset.shift === 'today') { gotoDate(D.today); return; }
+        var from = days[colIndexAt(wrap.scrollLeft)];
+        gotoDate(shiftMonths(from, +b.dataset.shift));
+    });
+    var a0 = indexOfDate(D.anchor); scrollToIndex(a0 < 0 ? 0 : a0, false);
+
+    // ---------------------------------------------------------------- selection (one row, contiguous days)
+    var kind = null, sel = null, dragging = false, anchorIdx = 0;   // sel = {tr, a, b}
+    var palette = document.getElementById('palette');
+    function cellsOf(tr) { return Array.prototype.slice.call(tr.querySelectorAll('td.cell')); }
+    function clearSel() { table.querySelectorAll('td.sel').forEach(function (c) { c.classList.remove('sel'); }); sel = null; }
+    function setSel(tr, a, b) {
+        table.querySelectorAll('td.sel').forEach(function (c) { c.classList.remove('sel'); });
+        sel = { tr: tr, a: Math.min(a, b), b: Math.max(a, b) };
+        cellsOf(tr).forEach(function (c, i) { if (i >= sel.a && i <= sel.b) c.classList.add('sel'); });
+    }
+    function selCells() { return sel ? cellsOf(sel.tr).slice(sel.a, sel.b + 1) : []; }
+    function selText() {
+        if (!sel) return '';
+        var n = sel.b - sel.a + 1;
+        return (days[sel.a] === days[sel.b] ? ru(days[sel.a]) : ru(days[sel.a]) + ' – ' + ru(days[sel.b])) + ' (' + n + ' дн.)';
+    }
+
+    palette.addEventListener('click', function (ev) {
+        var b = ev.target.closest('button[data-kind]'); if (!b) return;
+        var same = kind === b.dataset.kind;
+        kind = same ? null : b.dataset.kind;
+        palette.querySelectorAll('.pal').forEach(function (x) { x.classList.toggle('on', !same && x === b); });
+        hint.textContent = !kind ? 'Тип не выбран — можно выделять дни и нажимать правую кнопку'
+            : 'Режим: ' + (kind === 'clear' ? 'очистка' : kind === 'holiday' ? 'Праздник офиса' : kind === 'late' ? 'Late arrival' : D.labels[kind]);
+    });
+
     table.addEventListener('mousedown', function (ev) {
-        var td = ev.target.closest('td.cell');
-        if (!td) return;
-        if (!kind) { status.textContent = 'Сначала выберите тип отметки над таблицей.'; return; }
-        ev.preventDefault();
+        if (ev.button !== 0) return;
+        var td = ev.target.closest('td.cell'); if (!td) return;
+        ev.preventDefault(); hideMenu();
         dragging = true;
-        anchor = { tr: td.parentNode, idx: +td.dataset.idx };
-        selectRange(anchor.tr, anchor.idx, anchor.idx);
+        var i = +td.dataset.i; anchorIdx = i; setSel(td.parentNode, i, i);
     });
     table.addEventListener('mouseover', function (ev) {
-        if (!dragging) return;
+        if (!dragging || !sel) return;
         var td = ev.target.closest('td.cell');
-        if (td && td.parentNode === anchor.tr) selectRange(anchor.tr, anchor.idx, +td.dataset.idx);
+        if (td && td.parentNode === sel.tr) setSel(sel.tr, anchorIdx, +td.dataset.i);
     });
     document.addEventListener('mouseup', function (ev) {
         if (!dragging) return;
         dragging = false;
-        var cells = rowCells(anchor.tr).filter(function (c) { return c.classList.contains('sel'); });
-        clearSel();
-        if (!cells.length) return;
-        apply(anchor.tr, cells);
+        if (!sel) return;
+        if (kind) { var tr = sel.tr, cs = selCells(); apply(kind, tr, cs, {}); clearSel(); }
+        else status.textContent = 'Выделено: ' + selText() + '. Нажмите правую кнопку мыши, чтобы выбрать отметку.';
+    });
+    document.addEventListener('mousedown', function (ev) {
+        if (ev.target.closest('#ctx')) return;
+        hideMenu();
+        if (!ev.target.closest('#cal') && !ev.target.closest('.palette') && !ev.target.closest('#ctx') && sel) clearSel();
     });
 
-    var holName = document.getElementById('hol-name');
+    // ---------------------------------------------------------------- reasons (drop-downs)
+    var selPal = document.getElementById('late-reason'), selCtx = document.getElementById('ctx-reason');
+    function renderReasons(pick) {
+        [selPal, selCtx].forEach(function (s) {
+            var keep = pick !== undefined ? pick : s.value;
+            s.innerHTML = '<option value="">— без причины —</option>' +
+                D.reasons.map(function (r) { return '<option value="' + esc(r.text) + '">' + esc(r.text) + '</option>'; }).join('');
+            s.value = keep;
+            if (s.value !== keep) s.value = '';
+        });
+    }
+    renderReasons();
+    function postJson(url, body) {
+        return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify(body) })
+            .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); });
+    }
+    function reasonOp(body, pick) {
+        return postJson(D.urls.reasons, body).then(function (res) {
+            if (!res.ok || !res.j.ok) { status.textContent = 'Ошибка: ' + ((res.j && res.j.error) || 'не удалось сохранить'); return false; }
+            D.reasons = res.j.reasons; renderReasons(pick); return true;
+        }).catch(function () { status.textContent = 'Ошибка сети — не сохранено.'; return false; });
+    }
+    document.getElementById('reason-add').addEventListener('click', function () {
+        var inp = document.getElementById('reason-new'), text = inp.value.trim(); if (!text) return;
+        reasonOp({ action: 'add', text: text }, text).then(function (ok) { if (ok) { inp.value = ''; status.textContent = 'Причина сохранена.'; } });
+    });
+    document.getElementById('reason-del').addEventListener('click', function () {
+        var text = selPal.value; if (!text) { status.textContent = 'Выберите причину в списке.'; return; }
+        var r = D.reasons.filter(function (x) { return x.text === text; })[0]; if (!r) return;
+        if (!confirm('Удалить причину «' + text + '» из списка? Уже сделанные отметки сохранят этот текст.')) return;
+        reasonOp({ action: 'delete', id: r.id }, '').then(function (ok) { if (ok) status.textContent = 'Причина удалена из списка.'; });
+    });
+    document.getElementById('ctx-reason-add').addEventListener('click', function () {
+        var inp = document.getElementById('ctx-reason-new'), text = inp.value.trim(); if (!text) return;
+        reasonOp({ action: 'add', text: text }, text).then(function (ok) { if (ok) { inp.value = ''; selPal.value = text; } });
+    });
+    selCtx.addEventListener('change', function () { selPal.value = selCtx.value; });
+    selPal.addEventListener('change', function () { selCtx.value = selPal.value; });
 
-    function reset(c) { c.className = c.className.replace(/\bkind-\w+\b/g, '').replace(/\s+/g, ' ').trim(); }
+    // ---------------------------------------------------------------- right-click menu
+    var menu = document.getElementById('ctx');
+    function hideMenu() { menu.hidden = true; }
+    table.addEventListener('contextmenu', function (ev) {
+        var td = ev.target.closest('td.cell'); if (!td) return;
+        ev.preventDefault();
+        var tr = td.parentNode, i = +td.dataset.i;
+        if (!(sel && sel.tr === tr && i >= sel.a && i <= sel.b)) setSel(tr, i, i);
+        var isHol = tr.classList.contains('holiday-row');
+        document.getElementById('ctx-emp').hidden = isHol;
+        document.getElementById('ctx-hol').hidden = !isHol;
+        var who = isHol ? 'Праздники — ' + tr.dataset.office : emps[tr.dataset.emp].name;
+        document.getElementById('ctx-title').textContent = who + ' · ' + selText();
+        selCtx.value = selPal.value;
+        if (isHol) document.getElementById('ctx-hol-name').value = document.getElementById('hol-name').value;
+        menu.hidden = false;
+        var w = menu.offsetWidth, h = menu.offsetHeight;
+        menu.style.left = Math.max(4, Math.min(ev.clientX, window.innerWidth - w - 8)) + 'px';
+        menu.style.top = Math.max(4, Math.min(ev.clientY, window.innerHeight - h - 8)) + 'px';
+    });
+    menu.addEventListener('click', function (ev) {
+        var b = ev.target.closest('button[data-act]'); if (!b || !sel) return;
+        var tr = sel.tr, cs = selCells(), act = b.dataset.act;
+        var opts = { reason: selCtx.value, name: document.getElementById('ctx-hol-name').value };
+        hideMenu();
+        apply(act, tr, cs, opts);
+        clearSel();
+    });
+    window.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { hideMenu(); clearSel(); } });
+    wrap.addEventListener('scroll', hideMenu);
+    window.addEventListener('resize', hideMenu);
 
-    function apply(tr, cells) {
-        var start = cells[0].dataset.day, end = cells[cells.length - 1].dataset.day;
-        var isHolidayRow = tr.classList.contains('holiday-row');
-        if (isHolidayRow && kind !== 'holiday' && kind !== 'clear') {
-            status.textContent = 'В строке «Праздники» выберите «Праздник офиса» или «Очистить».'; return;
-        }
-        if (!isHolidayRow && kind === 'holiday') {
-            status.textContent = 'Праздники отмечаются в строках «Праздники — офис» вверху таблицы.'; return;
+    // ---------------------------------------------------------------- apply a mark to cells (server first, then repaint)
+    function setModel(map, key, day, val) {
+        map[key] = map[key] || {};
+        if (val === null) delete map[key][day]; else map[key][day] = val;
+    }
+    function apply(act, tr, cells, opts) {
+        if (!cells.length) return;
+        var start = days[+cells[0].dataset.i], end = days[+cells[cells.length - 1].dataset.i];
+        var isHol = tr.classList.contains('holiday-row'), url, body, done;
+        if (isHol) {
+            if (act !== 'holiday' && act !== 'clear') { status.textContent = 'В строке «Праздники» выберите «Праздник офиса» или «Очистить».'; return; }
+            var name = (opts.name !== undefined && opts.name !== '' ? opts.name : document.getElementById('hol-name').value);
+            url = D.urls.holiday; body = { office: tr.dataset.office, start: start, end: end, kind: act === 'holiday' ? 'holiday' : 'clear', name: name };
+            done = function () {
+                cells.forEach(function (c) {
+                    setModel(D.holidays, tr.dataset.office, days[+c.dataset.i], act === 'holiday' ? name : null);
+                    repaint(c);
+                    table.querySelectorAll('tr[data-emp][data-office="' + tr.dataset.office.replace(/"/g, '\\"') + '"] td.cell[data-i="' + c.dataset.i + '"]').forEach(repaint);
+                });
+            };
+        } else {
+            var id = tr.dataset.emp;
+            if (act === 'holiday') { status.textContent = 'Праздники отмечаются в строках «Праздники — офис» вверху таблицы.'; return; }
+            if (act === 'late' || act === 'late-clear') {
+                var reason = opts.reason !== undefined ? opts.reason : selPal.value;
+                url = D.urls.late; body = { employee_id: +id, start: start, end: end, kind: act === 'late' ? 'late' : 'clear', reason: reason };
+                done = function () { cells.forEach(function (c) { setModel(D.late, id, days[+c.dataset.i], act === 'late' ? reason : null); repaint(c); }); };
+            } else {
+                url = D.urls.set; body = { employee_id: +id, start: start, end: end, kind: act };
+                done = function () { cells.forEach(function (c) { setModel(D.marks, id, days[+c.dataset.i], act === 'clear' ? null : act); repaint(c); }); };
+            }
         }
         status.textContent = 'Сохраняю…';
-        var url = isHolidayRow ? '{{ url_for("calendar_api_holiday") }}' : '{{ url_for("calendar_api_set") }}';
-        var body = isHolidayRow
-            ? { office: tr.dataset.office, start: start, end: end, kind: kind, name: holName.value }
-            : { employee_id: +tr.dataset.emp, start: start, end: end, kind: kind };
-        fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-            body: JSON.stringify(body)
-        }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
-          .then(function (res) {
+        postJson(url, body).then(function (res) {
             if (!res.ok || !res.j.ok) { status.textContent = 'Ошибка: ' + ((res.j && res.j.error) || 'не удалось сохранить'); return; }
-            cells.forEach(function (c) {
-                if (isHolidayRow) {
-                    var on = kind === 'holiday';
-                    reset(c);
-                    if (on) { c.classList.add('kind-holiday'); c.textContent = 'П'; c.title = holName.value; }
-                    else { c.textContent = ''; c.removeAttribute('title'); }
-                    // tint that office's employee rows for the same day
-                    table.querySelectorAll('tr[data-emp][data-office="' + tr.dataset.office + '"] td.cell[data-day="' + c.dataset.day + '"]')
-                        .forEach(function (ec) { ec.classList.toggle('hol', on); });
-                } else {
-                    reset(c);
-                    if (kind === 'clear') { c.textContent = ''; }
-                    else { c.classList.add('kind-' + kind); c.textContent = SHORT[kind]; }
-                }
-            });
-            var what = kind === 'clear' ? 'очищено' : (isHolidayRow ? 'праздник' : LABEL[kind]);
+            done();
+            var what = act === 'clear' ? 'очищено' : act === 'holiday' ? 'праздник' : act === 'late' ? 'Late arrival' : act === 'late-clear' ? 'Late arrival снят' : D.labels[act];
             status.textContent = 'Сохранено: ' + cells.length + ' дн. (' + what + ').';
-          }).catch(function () { status.textContent = 'Ошибка сети — не сохранено.'; });
+        }).catch(function () { status.textContent = 'Ошибка сети — не сохранено.'; });
     }
 })();
 </script>

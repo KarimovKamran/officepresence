@@ -272,7 +272,7 @@ def _load_users(raw: dict, legacy_admin_hash: str, office_names: list[str]) -> t
     return tuple(users)
 
 
-_API_STATUSES = ("vacation", "sick", "trip", "remote")
+_API_STATUSES = ("vacation", "sick", "trip", "remote", "late")
 
 
 def _load_api_tokens(raw: dict, office_names: list[str]) -> tuple:

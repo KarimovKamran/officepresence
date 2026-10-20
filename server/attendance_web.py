@@ -58,6 +58,13 @@ def _parse_date(value: str | None) -> date | None:
         return None
 
 
+def _shift_months(d: date, months: int) -> date:
+    """d moved by whole months (the day is clamped to the target month's length)."""
+    index = d.year * 12 + (d.month - 1) + months
+    year, month = divmod(index, 12)
+    return date(year, month + 1, min(d.day, pycalendar.monthrange(year, month + 1)[1]))
+
+
 def _int_or_none(value) -> int | None:
     try:
         return int(str(value).strip())
@@ -382,46 +389,73 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
     @login_required
     def calendar_page():
         today = today_local()
-        year = _int_or_none(request.args.get("year")) or today.year
-        month = _int_or_none(request.args.get("month")) or today.month
-        if not (1 <= month <= 12) or not (2000 <= year <= 2100):
-            year, month = today.year, today.month
+        # The grid is one long strip: 3 months back and 4 months forward of the anchor date
+        # (today by default), scrolled so the anchor day sits right next to the name column.
+        anchor = _parse_date(request.args.get("center")) or today
+        year, month = _int_or_none(request.args.get("year")), _int_or_none(request.args.get("month"))
+        if year and month and 1 <= month <= 12 and 2000 <= year <= 2100 and not request.args.get("center"):
+            anchor = date(year, month, 1)  # old links (?year=&month=) still work
+        if not (2000 <= anchor.year <= 2100):
+            anchor = today
+        first_day = _shift_months(anchor, -3)
+        last_day = _shift_months(anchor, 4)
+        days = [first_day + timedelta(days=i) for i in range((last_day - first_day).days + 1)]
+
         mine = allowed_offices()
         office_filter = request.args.get("office", "")
         if office_filter not in mine:
             office_filter = ""
-        days_in_month = pycalendar.monthrange(year, month)[1]
-        days = [date(year, month, d) for d in range(1, days_in_month + 1)]
-        marks = store.get_absences(days[0], days[-1])
-        holidays = store.get_holidays(days[0], days[-1])
         employees = [e for e in sorted_employees() if not office_filter or e.office == office_filter]
+        ids = {e.id for e in employees}
+        marks: dict[str, dict[str, str]] = {}
+        for (emp_id, d), kind in store.get_absences(first_day, last_day).items():
+            if emp_id in ids:
+                marks.setdefault(str(emp_id), {})[d.isoformat()] = kind
+        late: dict[str, dict[str, str]] = {}
+        for (emp_id, d), reason in store.get_late(first_day, last_day).items():
+            if emp_id in ids:
+                late.setdefault(str(emp_id), {})[d.isoformat()] = reason
         holiday_offices = [office_filter] if office_filter else mine
+        holidays: dict[str, dict[str, str]] = {}
+        for (office, d), name in store.get_holidays(first_day, last_day).items():
+            if office in holiday_offices:
+                holidays.setdefault(office, {})[d.isoformat()] = name
 
-        prev_y, prev_m = (year - 1, 12) if month == 1 else (year, month - 1)
-        next_y, next_m = (year + 1, 1) if month == 12 else (year, month + 1)
         audit_rows = store.recent_audit(60)
         if scope() is not None:  # an office-limited assistant only sees their own changes
             audit_rows = [a for a in audit_rows if a["username"] == current_user()]
+        cal_data = {
+            "first": first_day.isoformat(),
+            "last": last_day.isoformat(),
+            "anchor": anchor.isoformat(),
+            "today": today.isoformat(),
+            "employees": [{"id": e.id, "name": e.full_name, "office": e.office, "job": e.job_title} for e in employees],
+            "holidayOffices": holiday_offices,
+            "marks": marks,
+            "late": late,
+            "holidays": holidays,
+            "reasons": store.list_late_reasons(),
+            "labels": UI_LABELS,
+            "short": _KIND_SHORT,
+            "kinds": list(KINDS),
+            "urls": {
+                "set": url_for("calendar_api_set"),
+                "late": url_for("calendar_api_late"),
+                "reasons": url_for("calendar_api_late_reasons"),
+                "holiday": url_for("calendar_api_holiday"),
+            },
+        }
         return render_template(
             "calendar.html",
-            year=year,
-            month=month,
-            month_name=_MONTHS_RU[month - 1],
-            days=days,
+            cal_data=cal_data,
             today=today,
+            anchor=anchor,
             employees=employees,
-            marks={f"{emp_id}:{d.isoformat()}": kind for (emp_id, d), kind in marks.items()},
-            holidays={f"{office}:{d.isoformat()}": name for (office, d), name in holidays.items()},
-            holiday_offices=holiday_offices,
             kinds=KINDS,
             kind_labels=UI_LABELS,
-            kind_short=_KIND_SHORT,
             offices=mine,
             office_filter=office_filter,
-            prev=(prev_y, prev_m),
-            next=(next_y, next_m),
-            years=list(range(today.year - 1, today.year + 4)),
-            months_ru=_MONTHS_RU,
+            reasons=cal_data["reasons"],
             all_employees=sorted_employees(),
             audit=[{**a, "when": a["at_utc"].astimezone(tz).strftime("%d.%m %H:%M")} for a in audit_rows[:15]],
             default_range_start=today.isoformat(),
@@ -443,6 +477,44 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         except ValueError as exc:
             return jsonify({"ok": False, "error": str(exc)}), 400
         return jsonify({"ok": True, "days": days})
+
+    @app.post("/calendar/api/late")
+    @login_required
+    def calendar_api_late():
+        payload = request.get_json(silent=True) or {}
+        start, end = _parse_date(payload.get("start")), _parse_date(payload.get("end"))
+        kind = payload.get("kind")
+        employee_id = _int_or_none(payload.get("employee_id"))
+        if start is None or end is None or employee_id is None or kind not in ("late", "clear"):
+            return jsonify({"ok": False, "error": "Некорректные данные."}), 400
+        if not emp_ok(store.get_employee(employee_id)):
+            return jsonify({"ok": False, "error": "Сотрудник не найден."}), 404
+        try:
+            days = store.set_late(
+                employee_id, start, end, payload.get("reason") or "", clear=(kind == "clear"), username=current_user()
+            )
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+        return jsonify({"ok": True, "days": days})
+
+    @app.post("/calendar/api/late-reasons")
+    @login_required
+    def calendar_api_late_reasons():
+        """Add or remove an entry of the Late-arrival reason drop-down (shared by all assistants)."""
+        payload = request.get_json(silent=True) or {}
+        action = payload.get("action")
+        try:
+            if action == "add":
+                store.add_late_reason(payload.get("text") or "", current_user())
+            elif action == "delete":
+                reason_id = _int_or_none(payload.get("id"))
+                if reason_id is None or not store.delete_late_reason(reason_id, current_user()):
+                    return jsonify({"ok": False, "error": "Причина не найдена."}), 404
+            else:
+                return jsonify({"ok": False, "error": "Некорректные данные."}), 400
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+        return jsonify({"ok": True, "reasons": store.list_late_reasons()})
 
     @app.post("/calendar/api/holiday")
     @login_required
@@ -469,18 +541,26 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         start, end = _parse_date(request.form.get("start")), _parse_date(request.form.get("end"))
         kind = request.form.get("kind", "")
         employee_id = _int_or_none(request.form.get("employee_id"))
-        if start is None or end is None or employee_id is None or not (kind == "clear" or kind in KINDS):
+        valid_kind = kind in ("clear", "late", "late-clear") or kind in KINDS
+        if start is None or end is None or employee_id is None or not valid_kind:
             flash("Заполните сотрудника, даты и тип отметки.")
             return redirect(url_for("calendar_page"))
         require_employee(employee_id)
         try:
-            days = store.set_range(employee_id, start, end, None if kind == "clear" else kind, current_user())
+            if kind in ("late", "late-clear"):
+                days = store.set_late(
+                    employee_id, start, end, request.form.get("late_reason", ""),
+                    clear=(kind == "late-clear"), username=current_user(),
+                )
+            else:
+                days = store.set_range(employee_id, start, end, None if kind == "clear" else kind, current_user())
         except ValueError as exc:
             flash(str(exc))
             return redirect(url_for("calendar_page"))
-        flash(f"Готово: {days} дн. ({'очищено' if kind == 'clear' else UI_LABELS[kind]}).")
+        what = {"clear": "очищено", "late": "Late arrival", "late-clear": "Late arrival снят"}.get(kind) or UI_LABELS[kind]
+        flash(f"Готово: {days} дн. ({what}).")
         lo = min(start, end)
-        return redirect(url_for("calendar_page", year=lo.year, month=lo.month))
+        return redirect(url_for("calendar_page", center=lo.isoformat()))
 
     @app.post("/calendar/holiday")
     @login_required
@@ -500,7 +580,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             return redirect(url_for("calendar_page"))
         flash(f"Праздники {'сняты' if clear else 'отмечены'}: {n} дн.·офис.")
         lo = min(start, end)
-        return redirect(url_for("calendar_page", year=lo.year, month=lo.month))
+        return redirect(url_for("calendar_page", center=lo.isoformat()))
 
 
 def _list_attendance_reports(output_folder: str) -> list[dict]:

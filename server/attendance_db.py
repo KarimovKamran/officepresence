@@ -152,6 +152,20 @@ class AttendanceStore:
                     updated_at TEXT NOT NULL,
                     PRIMARY KEY (office, day)
                 );
+                -- Late arrival is informational only: a separate layer next to att_absences that no
+                -- report or percentage reads. It is handed out through the status API and nothing else.
+                CREATE TABLE IF NOT EXISTS att_late (
+                    employee_id INTEGER NOT NULL REFERENCES att_employees(id),
+                    day         TEXT    NOT NULL,
+                    reason      TEXT    NOT NULL DEFAULT '',
+                    updated_by  TEXT    NOT NULL DEFAULT '',
+                    updated_at  TEXT    NOT NULL,
+                    PRIMARY KEY (employee_id, day)
+                );
+                CREATE TABLE IF NOT EXISTS att_late_reasons (
+                    id   INTEGER PRIMARY KEY AUTOINCREMENT,
+                    text TEXT NOT NULL UNIQUE COLLATE NOCASE
+                );
                 CREATE TABLE IF NOT EXISTS att_audit (
                     id       INTEGER PRIMARY KEY AUTOINCREMENT,
                     at_utc   TEXT NOT NULL,
@@ -497,6 +511,122 @@ class AttendanceStore:
                 ),
             )
         return days * len(offices)
+
+    # ------------------------------------------------------------------ late arrival (informational)
+    def get_late(self, start: date, end: date) -> dict[tuple[int, date], str]:
+        """(employee_id, day) -> reason ("" when none), for start <= day <= end."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT employee_id, day, reason FROM att_late WHERE day >= ? AND day <= ?",
+                (start.isoformat(), end.isoformat()),
+            ).fetchall()
+        return {(r["employee_id"], date.fromisoformat(r["day"])): r["reason"] for r in rows}
+
+    def set_late(
+        self, employee_id: int, start: date, end: date, reason: Optional[str], clear: bool = False, username: str = ""
+    ) -> int:
+        """Marks start..end (inclusive) as "Late arrival" with `reason` (free text, normally one of
+        the saved reasons; may be empty), or removes the mark when clear=True. It never touches
+        att_absences: the person's Office/Remote/... mark and every percentage stay as they are."""
+        if end < start:
+            start, end = end, start
+        days = (end - start).days + 1
+        if days > _MAX_RANGE_DAYS:
+            raise ValueError(f"Слишком длинный период (максимум {_MAX_RANGE_DAYS} дней).")
+        reason = " ".join((reason or "").split())[:80]
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            emp = conn.execute("SELECT full_name FROM att_employees WHERE id = ?", (employee_id,)).fetchone()
+            if emp is None:
+                raise ValueError("Сотрудник не найден.")
+            for i in range(days):
+                day = (start + timedelta(days=i)).isoformat()
+                if clear:
+                    conn.execute("DELETE FROM att_late WHERE employee_id = ? AND day = ?", (employee_id, day))
+                else:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO att_late (employee_id, day, reason, updated_by, updated_at) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (employee_id, day, reason, username, now),
+                    )
+            conn.execute(
+                "INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, ?, ?)",
+                (
+                    now,
+                    username or "?",
+                    "late-clear" if clear else "late",
+                    f"{emp['full_name']}: {start.isoformat()}..{end.isoformat()}"
+                    + (" (снято)" if clear else f" — {reason or 'без причины'}"),
+                ),
+            )
+        return days
+
+    def list_late_reasons(self) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT id, text FROM att_late_reasons ORDER BY id").fetchall()
+        return [{"id": r["id"], "text": r["text"]} for r in rows]
+
+    def add_late_reason(self, text: str, username: str = "") -> int:
+        """Saves a new reason for the drop-down (a case-insensitive duplicate returns the existing one)."""
+        text = " ".join((text or "").split())[:80]
+        if not text:
+            raise ValueError("Введите текст причины.")
+        with self._connect() as conn:
+            # SQLite's NOCASE only folds ASCII, so the Cyrillic-safe comparison is done here.
+            for row in conn.execute("SELECT id, text FROM att_late_reasons").fetchall():
+                if row["text"].casefold() == text.casefold():
+                    return row["id"]
+            cur = conn.execute("INSERT INTO att_late_reasons (text) VALUES (?)", (text,))
+            conn.execute(
+                "INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, ?, ?)",
+                (datetime.now(timezone.utc).isoformat(), username or "?", "late-reason-add", text),
+            )
+            return int(cur.lastrowid)
+
+    def delete_late_reason(self, reason_id: int, username: str = "") -> bool:
+        """Removes a reason from the drop-down. Marks already made keep their text."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT text FROM att_late_reasons WHERE id = ?", (reason_id,)).fetchone()
+            if row is None:
+                return False
+            conn.execute("DELETE FROM att_late_reasons WHERE id = ?", (reason_id,))
+            conn.execute(
+                "INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, ?, ?)",
+                (datetime.now(timezone.utc).isoformat(), username or "?", "late-reason-delete", row["text"]),
+            )
+        return True
+
+    # ------------------------------------------------------------------ vacation periods (for the API)
+    def vacation_periods(self) -> list[tuple[int, date, date, int]]:
+        """Every vacation as (employee_id, first_day, last_day, marked_days): consecutive marked
+        days are merged, and so are two stretches separated only by a weekend (a vacation marked
+        Mon-Fri and again the next Mon-Fri is one vacation)."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT employee_id, day FROM att_absences WHERE kind = 'vacation' ORDER BY employee_id, day"
+            ).fetchall()
+        out: list[tuple[int, date, date, int]] = []
+        cur_emp, first, last, count = None, None, None, 0
+
+        def only_weekend_between(a: date, b: date) -> bool:
+            d = a + timedelta(days=1)
+            while d < b:
+                if d.weekday() < 5:
+                    return False
+                d += timedelta(days=1)
+            return True
+
+        for r in rows:
+            emp, day = r["employee_id"], date.fromisoformat(r["day"])
+            if emp == cur_emp and (day - last).days >= 1 and only_weekend_between(last, day):
+                last, count = day, count + 1
+                continue
+            if cur_emp is not None:
+                out.append((cur_emp, first, last, count))
+            cur_emp, first, last, count = emp, day, day, 1
+        if cur_emp is not None:
+            out.append((cur_emp, first, last, count))
+        return out
 
 
 # ---------------------------------------------------------------------- login -> person hints
