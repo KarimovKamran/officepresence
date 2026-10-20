@@ -182,6 +182,10 @@ class Settings:
     # "token_sha256": 64 hex chars, "offices": None | tuple[str, ...], "statuses": tuple[str, ...]}.
     # Empty = the API is switched off. Generate with: python -m server.hash_password --api-token NAME
     api_tokens: tuple = ()
+    # The login-free read-only calendar page (/public/calendar, current month +-1). Keys:
+    # "enabled" (default true), "show_sick" (default false: sick leave appears as a neutral
+    # "Отсутствует" because it is health information), "offices" (default null = every office).
+    public_calendar: dict = None
 
 
 def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
@@ -198,6 +202,7 @@ def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
 
     users = _load_users(raw, admin_password_hash, list(office_groups.keys()))
     api_tokens = _load_api_tokens(raw, list(office_groups.keys()))
+    public_calendar = _load_public_calendar(raw, list(office_groups.keys()))
 
     return Settings(
         udp_port=int(raw.get("udp_port", 5140)),
@@ -218,6 +223,7 @@ def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
         users=users,
         office_day_min_hours=float(raw.get("office_day_min_hours", 1.0)),
         api_tokens=api_tokens,
+        public_calendar=public_calendar,
     )
 
 
@@ -272,7 +278,7 @@ def _load_users(raw: dict, legacy_admin_hash: str, office_names: list[str]) -> t
     return tuple(users)
 
 
-_API_STATUSES = ("vacation", "sick", "trip", "remote", "late")
+_API_STATUSES = ("vacation", "sick", "trip", "remote", "late", "training")
 
 
 def _load_api_tokens(raw: dict, office_names: list[str]) -> tuple:
@@ -320,3 +326,30 @@ def _load_api_tokens(raw: dict, office_names: list[str]) -> tuple:
             )
         out.append({"name": name, "token_sha256": digest, "offices": scope, "statuses": tuple(statuses)})
     return tuple(out)
+
+
+def _load_public_calendar(raw: dict, office_names: list[str]) -> dict:
+    cfg = raw.get("public_calendar")
+    if cfg is None:
+        cfg = {}
+    if not isinstance(cfg, dict):
+        raise RuntimeError("config.json: \"public_calendar\" must be an object, e.g. {\"enabled\": true}.")
+    offices = cfg.get("offices")
+    if offices is not None and offices != "*":
+        if isinstance(offices, str):
+            offices = [offices]
+        if not isinstance(offices, list) or not offices:
+            raise RuntimeError("config.json: public_calendar.offices must be a non-empty list (or omitted for all offices).")
+        unknown = [o for o in offices if o not in office_names]
+        if unknown:
+            raise RuntimeError(
+                f"config.json: public_calendar.offices: unknown office(s) {unknown}; configured offices: {office_names}."
+            )
+        offices = tuple(offices)
+    else:
+        offices = None
+    return {
+        "enabled": bool(cfg.get("enabled", True)),
+        "show_sick": bool(cfg.get("show_sick", False)),
+        "offices": offices,
+    }

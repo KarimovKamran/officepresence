@@ -208,3 +208,21 @@ table.cal td.cell { font-size: 11px; }
 table.cal th.pad, table.cal td.pad { min-width: var(--pad, 0px); width: var(--pad, 0px); border: 0; background: transparent; padding: 0; }
 table.cal td.pad { cursor: default; }
 .m-label { position: sticky; left: var(--namew, 216px); display: inline-block; font-weight: 600; }
+.kind-training-btn { background: #e3d7f4 !important; border-color: #7e57c2; }
+table.cal td.training { position: relative; }
+table.cal td.training::before { content: ""; position: absolute; bottom: 0; left: 0; border-style: solid; border-width: 0 0 9px 9px; border-color: transparent transparent #7e57c2 transparent; }
+table.cal td.training:not([class*="kind-"]) { background: #efe8fa; }
+.modal-back { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 2000; display: flex; align-items: center; justify-content: center; }
+.modal-back[hidden] { display: none; }
+.modal { background: #fff; border-radius: 10px; padding: 18px 20px; width: 340px; max-width: calc(100vw - 32px); box-shadow: 0 12px 40px rgba(0,0,0,.3); }
+.modal h3 { margin: 0 0 4px; }
+.modal-row { display: flex; gap: 16px; margin: 12px 0 4px; }
+.modal-row label { display: flex; align-items: center; gap: 8px; }
+.modal-row input { font: inherit; padding: 6px 8px; }
+.modal-err { color: #b3261e; min-height: 18px; margin: 4px 0; font-size: 13px; }
+.modal-actions { display: flex; gap: 8px; }
+.small { font-size: 12px; margin-top: 10px; }
+.legend { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 10px; }
+.legend .pal { cursor: default; font-size: 13px; padding: 4px 10px; }
+table.cal td.ro { cursor: default; }
+.kind-absent { background: #cfd3d8 !important; }

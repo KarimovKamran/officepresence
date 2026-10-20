@@ -452,6 +452,10 @@ def create_app(settings: Settings | None = None) -> Flask:
 
     register_status_api(app, settings=settings, repository=repository, store=store)
 
+    from server.public_calendar import register_public_calendar  # noqa: E402
+
+    register_public_calendar(app, settings=settings, repository=repository, store=store)
+
     return app
 
 

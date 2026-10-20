@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 # Manual day marks. Order = order of the buttons in the calendar UI.
+_HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 KINDS = ("office", "remote", "vacation", "sick", "trip", "new")
 
 # Labels printed in the .xlsx (kept in English, exactly like the existing PDF report).
@@ -52,6 +53,8 @@ UI_LABELS = {
     "trip": "Командировка",
     "new": "Новый сотрудник",
     "holiday": "Праздник",
+    "late": "Late arrival",
+    "training": "Обучение",
 }
 
 # Counted as "attended" in the % columns. Matches the existing PDF report, where vacation,
@@ -158,6 +161,17 @@ class AttendanceStore:
                     employee_id INTEGER NOT NULL REFERENCES att_employees(id),
                     day         TEXT    NOT NULL,
                     reason      TEXT    NOT NULL DEFAULT '',
+                    updated_by  TEXT    NOT NULL DEFAULT '',
+                    updated_at  TEXT    NOT NULL,
+                    PRIMARY KEY (employee_id, day)
+                );
+                -- Training ("Обучение") with a from-to time: informational like att_late (no report or
+                -- percentage reads it); only the status API and the calendars show it.
+                CREATE TABLE IF NOT EXISTS att_training (
+                    employee_id INTEGER NOT NULL REFERENCES att_employees(id),
+                    day         TEXT    NOT NULL,
+                    time_from   TEXT    NOT NULL,
+                    time_to     TEXT    NOT NULL,
                     updated_by  TEXT    NOT NULL DEFAULT '',
                     updated_at  TEXT    NOT NULL,
                     PRIMARY KEY (employee_id, day)
@@ -595,6 +609,61 @@ class AttendanceStore:
                 (datetime.now(timezone.utc).isoformat(), username or "?", "late-reason-delete", row["text"]),
             )
         return True
+
+    # ------------------------------------------------------------------ training (informational)
+    def get_training(self, start: date, end: date) -> dict[tuple[int, date], tuple[str, str]]:
+        """(employee_id, day) -> ("HH:MM", "HH:MM"), for start <= day <= end."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT employee_id, day, time_from, time_to FROM att_training WHERE day >= ? AND day <= ?",
+                (start.isoformat(), end.isoformat()),
+            ).fetchall()
+        return {(r["employee_id"], date.fromisoformat(r["day"])): (r["time_from"], r["time_to"]) for r in rows}
+
+    def set_training(
+        self, employee_id: int, start: date, end: date, time_from: str = "", time_to: str = "",
+        clear: bool = False, username: str = ""
+    ) -> int:
+        """Marks start..end (inclusive) as "Обучение" from time_from to time_to ("HH:MM", the same
+        hours on every day of the range), or removes the mark when clear=True. Like Late arrival it
+        lives next to — not instead of — the day's main mark and is never used by reports."""
+        if not clear:
+            time_from, time_to = (time_from or "").strip(), (time_to or "").strip()
+            if not (_HHMM.match(time_from) and _HHMM.match(time_to)):
+                raise ValueError("Укажите время «с» и «по» в формате ЧЧ:ММ.")
+            if time_to <= time_from:
+                raise ValueError("Время «по» должно быть позже времени «с».")
+        if end < start:
+            start, end = end, start
+        days = (end - start).days + 1
+        if days > _MAX_RANGE_DAYS:
+            raise ValueError(f"Слишком длинный период (максимум {_MAX_RANGE_DAYS} дней).")
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            emp = conn.execute("SELECT full_name FROM att_employees WHERE id = ?", (employee_id,)).fetchone()
+            if emp is None:
+                raise ValueError("Сотрудник не найден.")
+            for i in range(days):
+                day = (start + timedelta(days=i)).isoformat()
+                if clear:
+                    conn.execute("DELETE FROM att_training WHERE employee_id = ? AND day = ?", (employee_id, day))
+                else:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO att_training (employee_id, day, time_from, time_to, updated_by, updated_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?)",
+                        (employee_id, day, time_from, time_to, username, now),
+                    )
+            conn.execute(
+                "INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, ?, ?)",
+                (
+                    now,
+                    username or "?",
+                    "training-clear" if clear else "training",
+                    f"{emp['full_name']}: {start.isoformat()}..{end.isoformat()}"
+                    + (" (снято)" if clear else f" {time_from}–{time_to}"),
+                ),
+            )
+        return days
 
     # ------------------------------------------------------------------ vacation periods (for the API)
     def vacation_periods(self) -> list[tuple[int, date, date, int]]:

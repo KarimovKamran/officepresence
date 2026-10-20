@@ -1,0 +1,93 @@
+"""
+/public/calendar — a read-only calendar that needs NO login (config "public_calendar").
+
+It shows the current month and one month either side, for every employee, using the same marks
+the assistants make on the editable calendar (office, remote, vacation, business trip, new
+employee, office holidays) plus the informational ones (Обучение with its hours, Late arrival).
+
+Because anybody who can reach the web port can open it, it is deliberately thin:
+  * GET only — nothing on it can change data, there is no form and no API behind it;
+  * no job titles, no logins, no hours worked, no reports;
+  * sick leave is health information, so by default it is shown as a neutral grey
+    "Отсутствует" (config public_calendar.show_sick = true shows "Больничный");
+  * the reason of a Late arrival is never sent;
+  * "enabled": false switches the page off (404); "offices": [...] limits it to some offices.
+The real values for hidden items never leave the server (they are masked before the page is built).
+"""
+from __future__ import annotations
+
+import calendar as pycalendar
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+from flask import abort, make_response, render_template, request
+
+from server.attendance_db import UI_LABELS
+
+_SHORT = {"office": "О", "remote": "У", "vacation": "Отп", "sick": "Б", "trip": "К", "new": "Н", "absent": "Отс"}
+
+
+def register_public_calendar(app, *, settings, repository, store) -> None:
+    cfg = settings.public_calendar or {"enabled": True, "show_sick": False, "offices": None}
+    if not cfg["enabled"]:
+        return  # the route does not exist (404)
+    tz = ZoneInfo(settings.timezone)
+    labels = {k: v for k, v in UI_LABELS.items()}
+    labels["absent"] = "Отсутствует"
+    if not cfg["show_sick"]:
+        labels.pop("sick", None)
+
+    @app.get("/public/calendar")
+    def public_calendar():
+        today = datetime.now(tz).date()
+        first = date(today.year - 1, 12, 1) if today.month == 1 else date(today.year, today.month - 1, 1)
+        ny, nm = (today.year + 1, 1) if today.month == 12 else (today.year, today.month + 1)
+        nny, nnm = (ny + 1, 1) if nm == 12 else (ny, nm + 1)
+        last = date(nny, nnm, 1) - timedelta(days=1)  # last day of next month
+
+        names = repository.office_group_order()
+        offices = [o for o in names if cfg["offices"] is None or o in cfg["offices"]]
+        office_filter = request.args.get("office", "")
+        if office_filter not in offices:
+            office_filter = ""
+        shown = [office_filter] if office_filter else offices
+
+        order = {n: i for i, n in enumerate(names)}
+        people = sorted(
+            (e for e in store.list_employees() if e.office in shown),
+            key=lambda e: (order.get(e.office, len(order)), e.sort_order, e.id),
+        )
+        ids = {e.id for e in people}
+        marks: dict[str, dict[str, str]] = {}
+        for (emp_id, d), kind in store.get_absences(first, last).items():
+            if emp_id in ids:
+                if kind == "sick" and not cfg["show_sick"]:
+                    kind = "absent"
+                marks.setdefault(str(emp_id), {})[d.isoformat()] = kind
+        late: dict[str, dict[str, str]] = {}
+        for (emp_id, d), _reason in store.get_late(first, last).items():
+            if emp_id in ids:
+                late.setdefault(str(emp_id), {})[d.isoformat()] = ""  # the reason is never sent
+        training: dict[str, dict[str, list[str]]] = {}
+        for (emp_id, d), (t_from, t_to) in store.get_training(first, last).items():
+            if emp_id in ids:
+                training.setdefault(str(emp_id), {})[d.isoformat()] = [t_from, t_to]
+        holidays: dict[str, dict[str, str]] = {}
+        for (office, d), name in store.get_holidays(first, last).items():
+            if office in shown:
+                holidays.setdefault(office, {})[d.isoformat()] = name
+
+        data = {
+            "first": first.isoformat(), "last": last.isoformat(), "today": today.isoformat(),
+            "employees": [{"id": e.id, "name": e.full_name, "office": e.office} for e in people],
+            "holidayOffices": shown, "marks": marks, "late": late, "training": training, "holidays": holidays,
+            "labels": labels, "short": _SHORT,
+        }
+        resp = make_response(render_template(
+            "public_calendar.html", data=data, offices=offices, office_filter=office_filter, today=today,
+            legend=[(k, labels[k]) for k in ("office", "remote", "vacation", "sick", "absent", "trip", "new") if k in labels
+                    and (k != "absent" or not cfg["show_sick"])],
+        ))
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["X-Robots-Tag"] = "noindex, nofollow"
+        return resp

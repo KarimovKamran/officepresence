@@ -415,6 +415,10 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         for (emp_id, d), reason in store.get_late(first_day, last_day).items():
             if emp_id in ids:
                 late.setdefault(str(emp_id), {})[d.isoformat()] = reason
+        training: dict[str, dict[str, list[str]]] = {}
+        for (emp_id, d), (t_from, t_to) in store.get_training(first_day, last_day).items():
+            if emp_id in ids:
+                training.setdefault(str(emp_id), {})[d.isoformat()] = [t_from, t_to]
         holiday_offices = [office_filter] if office_filter else mine
         holidays: dict[str, dict[str, str]] = {}
         for (office, d), name in store.get_holidays(first_day, last_day).items():
@@ -433,6 +437,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             "holidayOffices": holiday_offices,
             "marks": marks,
             "late": late,
+            "training": training,
             "holidays": holidays,
             "reasons": store.list_late_reasons(),
             "labels": UI_LABELS,
@@ -441,6 +446,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             "urls": {
                 "set": url_for("calendar_api_set"),
                 "late": url_for("calendar_api_late"),
+                "training": url_for("calendar_api_training"),
                 "reasons": url_for("calendar_api_late_reasons"),
                 "holiday": url_for("calendar_api_holiday"),
             },
@@ -497,6 +503,26 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             return jsonify({"ok": False, "error": str(exc)}), 400
         return jsonify({"ok": True, "days": days})
 
+    @app.post("/calendar/api/training")
+    @login_required
+    def calendar_api_training():
+        payload = request.get_json(silent=True) or {}
+        start, end = _parse_date(payload.get("start")), _parse_date(payload.get("end"))
+        kind = payload.get("kind")
+        employee_id = _int_or_none(payload.get("employee_id"))
+        if start is None or end is None or employee_id is None or kind not in ("training", "clear"):
+            return jsonify({"ok": False, "error": "Некорректные данные."}), 400
+        if not emp_ok(store.get_employee(employee_id)):
+            return jsonify({"ok": False, "error": "Сотрудник не найден."}), 404
+        try:
+            days = store.set_training(
+                employee_id, start, end, str(payload.get("time_from") or ""), str(payload.get("time_to") or ""),
+                clear=(kind == "clear"), username=current_user(),
+            )
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+        return jsonify({"ok": True, "days": days})
+
     @app.post("/calendar/api/late-reasons")
     @login_required
     def calendar_api_late_reasons():
@@ -541,13 +567,18 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         start, end = _parse_date(request.form.get("start")), _parse_date(request.form.get("end"))
         kind = request.form.get("kind", "")
         employee_id = _int_or_none(request.form.get("employee_id"))
-        valid_kind = kind in ("clear", "late", "late-clear") or kind in KINDS
+        valid_kind = kind in ("clear", "late", "late-clear", "training", "training-clear") or kind in KINDS
         if start is None or end is None or employee_id is None or not valid_kind:
             flash("Заполните сотрудника, даты и тип отметки.")
             return redirect(url_for("calendar_page"))
         require_employee(employee_id)
         try:
-            if kind in ("late", "late-clear"):
+            if kind in ("training", "training-clear"):
+                days = store.set_training(
+                    employee_id, start, end, request.form.get("time_from", ""), request.form.get("time_to", ""),
+                    clear=(kind == "training-clear"), username=current_user(),
+                )
+            elif kind in ("late", "late-clear"):
                 days = store.set_late(
                     employee_id, start, end, request.form.get("late_reason", ""),
                     clear=(kind == "late-clear"), username=current_user(),
@@ -557,7 +588,8 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         except ValueError as exc:
             flash(str(exc))
             return redirect(url_for("calendar_page"))
-        what = {"clear": "очищено", "late": "Late arrival", "late-clear": "Late arrival снят"}.get(kind) or UI_LABELS[kind]
+        what = {"clear": "очищено", "late": "Late arrival", "late-clear": "Late arrival снят",
+                "training": "Обучение", "training-clear": "Обучение снято"}.get(kind) or UI_LABELS[kind]
         flash(f"Готово: {days} дн. ({what}).")
         lo = min(start, end)
         return redirect(url_for("calendar_page", center=lo.isoformat()))

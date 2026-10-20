@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block title %}Календарь отсутствий — OfficePresence{% endblock %}
+{% block head %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block container_class %}wide{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>Календарь отсутствий</h1>
+    <p class="muted">Только просмотр: текущий месяц и по месяцу назад и вперёд. Сегодняшний день — рядом с колонкой имён. Наведите курсор на ячейку, чтобы увидеть подробности (например, время обучения).</p>
+</div>
+
+<div class="cal-nav">
+    <div class="cal-jump">
+        <button type="button" class="nav-btn" data-shift="-1">‹ месяц</button>
+        <button type="button" class="nav-btn nav-today" data-shift="today">Сегодня</button>
+        <button type="button" class="nav-btn" data-shift="1">месяц ›</button>
+    </div>
+    <div class="cal-jump">
+        <form method="get" action="{{ url_for('public_calendar') }}" class="inline-form">
+            <select name="office" onchange="this.form.submit()">
+                <option value="">Все офисы</option>
+                {% for o in offices %}<option value="{{ o }}" {{ 'selected' if o == office_filter else '' }}>{{ o }}</option>{% endfor %}
+            </select>
+        </form>
+    </div>
+</div>
+
+<div class="legend">
+    {% for k, label in legend %}<span class="pal kind-{{ k }}">{{ label }}</span>{% endfor %}
+    <span class="pal kind-holiday">Праздник</span>
+    <span class="pal kind-training-btn">Обучение (угол)</span>
+    <span class="pal kind-late-btn">Late arrival (угол)</span>
+</div>
+
+<div class="cal-scroll" id="cal-scroll"><table class="cal" id="cal"></table></div>
+{% if not data.employees %}<p class="muted">Нет сотрудников.</p>{% endif %}
+<p class="muted small">Обновляется автоматически каждые 5 минут.</p>
+
+<script type="application/json" id="cal-data">{{ data|tojson }}</script>
+<script>
+(function () {
+    var D = JSON.parse(document.getElementById('cal-data').textContent);
+    var table = document.getElementById('cal'), wrap = document.getElementById('cal-scroll');
+    var MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+    var DOW = ['вс','пн','вт','ср','чт','пт','сб'], DAY = 864e5;
+    function pad(n) { return (n < 10 ? '0' : '') + n; }
+    function isoOf(ms) { var d = new Date(ms); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); }
+    function msOf(iso) { return Date.parse(iso + 'T00:00:00Z'); }
+    function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+    var t0 = msOf(D.first), N = Math.round((msOf(D.last) - t0) / DAY) + 1, days = [], dows = [];
+    for (var i = 0; i < N; i++) { days.push(isoOf(t0 + i * DAY)); dows.push(new Date(t0 + i * DAY).getUTCDay()); }
+
+    function cell(emp, office, i) {
+        var day = days[i], cls = 'cell', text = '', title = '';
+        if (dows[i] === 0 || dows[i] === 6) cls += ' weekend';
+        if (day === D.today) cls += ' today';
+        if (emp === null) {
+            var hn = (D.holidays[office] || {})[day];
+            if (hn !== undefined) { cls += ' kind-holiday'; text = 'П'; title = hn || 'Праздник'; }
+        } else {
+            var kind = (D.marks[emp] || {})[day], lt = (D.late[emp] || {})[day], tr = (D.training[emp] || {})[day];
+            var hol = (D.holidays[office] || {})[day];
+            if (hol !== undefined) { cls += ' hol'; title = 'Праздник' + (hol ? ': ' + hol : ''); }
+            if (kind) { cls += ' kind-' + kind; text = D.short[kind]; title = (title ? title + '; ' : '') + D.labels[kind]; }
+            if (tr) { cls += ' training'; if (!kind) text = 'Обу'; title = (title ? title + '; ' : '') + 'Обучение ' + tr[0] + '–' + tr[1]; }
+            if (lt !== undefined) { cls += ' late'; if (!kind && !tr) text = 'LA'; title = (title ? title + '; ' : '') + 'Late arrival'; }
+        }
+        return '<td class="' + cls + ' ro"' + (title ? ' title="' + esc(title) + '"' : '') + '>' + text + '</td>';
+    }
+    var h = ['<thead><tr class="r-month"><th class="name-col" rowspan="2">Сотрудник</th>'], s = 0;
+    while (s < N) {
+        var d = new Date(t0 + s * DAY), m = d.getUTCMonth(), y = d.getUTCFullYear(), e = s;
+        while (e + 1 < N && new Date(t0 + (e + 1) * DAY).getUTCMonth() === m) e++;
+        h.push('<th class="month" colspan="' + (e - s + 1) + '"><span class="m-label">' + MONTHS[m] + ' ' + y + '</span></th>');
+        s = e + 1;
+    }
+    h.push('<th class="pad" rowspan="2"></th></tr><tr class="r-day">');
+    for (var j = 0; j < N; j++) h.push('<th class="day' + ((dows[j] === 0 || dows[j] === 6) ? ' weekend' : '') + (days[j] === D.today ? ' today' : '') + '" data-i="' + j + '">' + (+days[j].slice(8)) + '<br><span class="dow">' + DOW[dows[j]] + '</span></th>');
+    h.push('</tr></thead><tbody>');
+    D.holidayOffices.forEach(function (o) {
+        h.push('<tr class="holiday-row"><td class="name-col">Праздники — ' + esc(o) + '</td>');
+        for (var a = 0; a < N; a++) h.push(cell(null, o, a));
+        h.push('<td class="pad"></td></tr>');
+    });
+    var cur = null;
+    D.employees.forEach(function (e) {
+        if (e.office !== cur) { cur = e.office; h.push('<tr class="office-row"><td colspan="' + (N + 2) + '"><span class="office-label">' + esc(cur) + '</span></td></tr>'); }
+        h.push('<tr><td class="name-col">' + esc(e.name) + '</td>');
+        for (var b = 0; b < N; b++) h.push(cell(String(e.id), e.office, b));
+        h.push('<td class="pad"></td></tr>');
+    });
+    h.push('</tbody>');
+    table.innerHTML = h.join('');
+
+    var nameW = table.querySelector('th.name-col').offsetWidth;
+    table.style.setProperty('--namew', (nameW + 6) + 'px');
+    function setPad() { table.style.setProperty('--pad', Math.max(0, wrap.clientWidth - nameW - 2) + 'px'); }
+    setPad(); window.addEventListener('resize', setPad);
+    function scrollTo(i, smooth) {
+        var th = table.querySelector('th.day[data-i="' + Math.max(0, Math.min(N - 1, i)) + '"]');
+        if (th) wrap.scrollTo({ left: Math.max(0, th.offsetLeft - nameW), behavior: smooth ? 'smooth' : 'auto' });
+    }
+    function idxOf(iso) { return Math.round((msOf(iso) - t0) / DAY); }
+    function firstVisible() { var w = table.querySelector('th.day').getBoundingClientRect().width || 27; return Math.round(wrap.scrollLeft / w); }
+    function shift(n) {
+        var d = new Date(msOf(days[firstVisible()])), y = d.getUTCFullYear(), m = d.getUTCMonth() + n, day = d.getUTCDate();
+        y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+        var last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+        scrollTo(idxOf(isoOf(Date.UTC(y, m, Math.min(day, last)))), true);
+    }
+    document.querySelector('.cal-nav').addEventListener('click', function (ev) {
+        var b = ev.target.closest('button[data-shift]'); if (!b) return;
+        if (b.dataset.shift === 'today') scrollTo(idxOf(D.today), true); else shift(+b.dataset.shift);
+    });
+    scrollTo(idxOf(D.today), false);
+    setTimeout(function () { window.location.reload(); }, 300000);
+})();
+</script>
+{% endblock %}

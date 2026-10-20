@@ -34,6 +34,7 @@
     <button type="button" class="pal kind-{{ k }}" data-kind="{{ k }}">{{ kind_labels[k] }}</button>
     {% endfor %}
     <button type="button" class="pal kind-late-btn" data-kind="late" title="Опоздание: нигде не учитывается, только передаётся по API">Late arrival</button>
+    <button type="button" class="pal kind-training-btn" data-kind="training" title="Обучение с указанием времени «с — по»: нигде не учитывается, только передаётся по API">Обучение</button>
     <button type="button" class="pal kind-holiday" data-kind="holiday" title="Отмечается в строках «Праздники» вверху таблицы">Праздник офиса</button>
     <button type="button" class="pal pal-clear" data-kind="clear">Очистить</button>
     <span class="muted" id="pal-hint">Тип не выбран — можно выделять дни и нажимать правую кнопку</span>
@@ -65,6 +66,9 @@
             <button type="button" class="ctx-item" data-act="late-clear">Снять Late arrival</button>
         </div>
         <div class="ctx-sep"></div>
+        <button type="button" class="ctx-item kind-training-btn" data-act="training">Обучение…</button>
+        <button type="button" class="ctx-item" data-act="training-clear">Снять обучение</button>
+        <div class="ctx-sep"></div>
         <button type="button" class="ctx-item" data-act="clear">Очистить отметку</button>
     </div>
     <div id="ctx-hol" hidden>
@@ -72,6 +76,23 @@
         <button type="button" class="ctx-item kind-holiday" data-act="holiday">Отметить как праздник</button>
         <button type="button" class="ctx-item" data-act="clear">Снять праздник</button>
     </div>
+</div>
+
+<div class="modal-back" id="train-modal" hidden>
+    <form class="modal" id="train-form" autocomplete="off">
+        <h3>Обучение</h3>
+        <p class="muted" id="train-who"></p>
+        <div class="modal-row">
+            <label>с <input type="time" id="train-from" value="10:00" required></label>
+            <label>по <input type="time" id="train-to" value="18:00" required></label>
+        </div>
+        <p class="modal-err" id="train-err"></p>
+        <div class="modal-actions">
+            <button type="submit" class="nav-btn nav-today">Сохранить</button>
+            <button type="button" class="nav-btn" id="train-cancel">Отмена</button>
+        </div>
+        <p class="muted small">Те же часы ставятся на каждый выбранный день. Обучение нигде не учитывается, видно только в календарях и через API.</p>
+    </form>
 </div>
 
 <script type="application/json" id="cal-data">{{ cal_data|tojson }}</script>
@@ -92,6 +113,8 @@
             {% for k in kinds %}<option value="{{ k }}" {{ 'selected' if k == 'vacation' else '' }}>{{ kind_labels[k] }}</option>{% endfor %}
             <option value="late">Late arrival (опоздание, ни на что не влияет)</option>
             <option value="late-clear">Снять Late arrival</option>
+            <option value="training">Обучение (укажите время, ни на что не влияет)</option>
+            <option value="training-clear">Снять обучение</option>
             <option value="clear">Очистить отметки</option>
         </select>
     </label>
@@ -101,6 +124,8 @@
             {% for r in reasons %}<option value="{{ r.text }}">{{ r.text }}</option>{% endfor %}
         </select>
     </label>
+    <label>Обучение: с <input type="time" name="time_from" value="10:00"></label>
+    <label>по <input type="time" name="time_to" value="18:00"></label>
     <button type="submit">Применить</button>
 </form>
 
@@ -169,7 +194,9 @@
             var hol = (D.holidays[tr.dataset.office] || {})[day];
             if (hol !== undefined) { cls += ' hol'; title = 'Праздник' + (hol ? ': ' + hol : ''); }
             if (kind) { cls += ' kind-' + kind; text = D.short[kind]; title = (title ? title + '; ' : '') + D.labels[kind]; }
-            if (late !== undefined) { cls += ' late'; if (!kind) text = 'LA'; title = (title ? title + '; ' : '') + 'Late arrival' + (late ? ': ' + late : ''); }
+            var tr_ = (D.training[id] || {})[day];
+            if (tr_) { cls += ' training'; if (!kind) text = 'Обу'; title = (title ? title + '; ' : '') + 'Обучение ' + tr_[0] + '–' + tr_[1]; }
+            if (late !== undefined) { cls += ' late'; if (!kind && !tr_) text = 'LA'; title = (title ? title + '; ' : '') + 'Late arrival' + (late ? ': ' + late : ''); }
         }
         return { cls: cls, text: text, title: title };
     }
@@ -283,7 +310,7 @@
         kind = same ? null : b.dataset.kind;
         palette.querySelectorAll('.pal').forEach(function (x) { x.classList.toggle('on', !same && x === b); });
         hint.textContent = !kind ? 'Тип не выбран — можно выделять дни и нажимать правую кнопку'
-            : 'Режим: ' + (kind === 'clear' ? 'очистка' : kind === 'holiday' ? 'Праздник офиса' : kind === 'late' ? 'Late arrival' : D.labels[kind]);
+            : 'Режим: ' + (kind === 'clear' ? 'очистка' : kind === 'holiday' ? 'Праздник офиса' : kind === 'late' ? 'Late arrival' : kind === 'training' ? 'Обучение' : D.labels[kind]);
     });
 
     table.addEventListener('mousedown', function (ev) {
@@ -382,6 +409,25 @@
     wrap.addEventListener('scroll', hideMenu);
     window.addEventListener('resize', hideMenu);
 
+    // ---------------------------------------------------------------- "Обучение": ask for the hours first
+    var modal = document.getElementById('train-modal'), tFrom = document.getElementById('train-from'), tTo = document.getElementById('train-to');
+    var tErr = document.getElementById('train-err'), tCb = null;
+    function askTraining(tr, cells, cb) {
+        var a = days[+cells[0].dataset.i], b = days[+cells[cells.length - 1].dataset.i];
+        document.getElementById('train-who').textContent = emps[tr.dataset.emp].name + ' · ' + (a === b ? ru(a) : ru(a) + ' – ' + ru(b)) + ' (' + cells.length + ' дн.)';
+        tErr.textContent = ''; tCb = cb; modal.hidden = false; tFrom.focus();
+    }
+    function closeModal() { modal.hidden = true; tCb = null; }
+    document.getElementById('train-cancel').addEventListener('click', closeModal);
+    modal.addEventListener('mousedown', function (ev) { if (ev.target === modal) closeModal(); });
+    document.getElementById('train-form').addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        if (!tFrom.value || !tTo.value) { tErr.textContent = 'Укажите время «с» и «по».'; return; }
+        if (tTo.value <= tFrom.value) { tErr.textContent = 'Время «по» должно быть позже времени «с».'; return; }
+        var cb = tCb, f = tFrom.value, t2 = tTo.value; closeModal(); if (cb) cb(f, t2);
+    });
+    window.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !modal.hidden) closeModal(); });
+
     // ---------------------------------------------------------------- apply a mark to cells (server first, then repaint)
     function setModel(map, key, day, val) {
         map[key] = map[key] || {};
@@ -405,7 +451,15 @@
         } else {
             var id = tr.dataset.emp;
             if (act === 'holiday') { status.textContent = 'Праздники отмечаются в строках «Праздники — офис» вверху таблицы.'; return; }
-            if (act === 'late' || act === 'late-clear') {
+            if (act === 'training' || act === 'training-clear') {
+                if (act === 'training' && opts.timeFrom === undefined) {
+                    askTraining(tr, cells, function (tf, tt) { apply(act, tr, cells, { timeFrom: tf, timeTo: tt }); });
+                    return;
+                }
+                var tf2 = opts.timeFrom, tt2 = opts.timeTo;
+                url = D.urls.training; body = { employee_id: +id, start: start, end: end, kind: act === 'training' ? 'training' : 'clear', time_from: tf2, time_to: tt2 };
+                done = function () { cells.forEach(function (c) { setModel(D.training, id, days[+c.dataset.i], act === 'training' ? [tf2, tt2] : null); repaint(c); }); };
+            } else if (act === 'late' || act === 'late-clear') {
                 var reason = opts.reason !== undefined ? opts.reason : selPal.value;
                 url = D.urls.late; body = { employee_id: +id, start: start, end: end, kind: act === 'late' ? 'late' : 'clear', reason: reason };
                 done = function () { cells.forEach(function (c) { setModel(D.late, id, days[+c.dataset.i], act === 'late' ? reason : null); repaint(c); }); };
@@ -418,7 +472,7 @@
         postJson(url, body).then(function (res) {
             if (!res.ok || !res.j.ok) { status.textContent = 'Ошибка: ' + ((res.j && res.j.error) || 'не удалось сохранить'); return; }
             done();
-            var what = act === 'clear' ? 'очищено' : act === 'holiday' ? 'праздник' : act === 'late' ? 'Late arrival' : act === 'late-clear' ? 'Late arrival снят' : D.labels[act];
+            var what = act === 'clear' ? 'очищено' : act === 'holiday' ? 'праздник' : act === 'late' ? 'Late arrival' : act === 'late-clear' ? 'Late arrival снят' : act === 'training' ? 'Обучение ' + opts.timeFrom + '–' + opts.timeTo : act === 'training-clear' ? 'Обучение снято' : D.labels[act];
             status.textContent = 'Сохранено: ' + cells.length + ' дн. (' + what + ').';
         }).catch(function () { status.textContent = 'Ошибка сети — не сохранено.'; });
     }

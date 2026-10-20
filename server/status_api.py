@@ -8,9 +8,9 @@ Read-only status API for other internal systems (an intranet portal, a bot, …)
     Authorization: Bearer <token>
 
 Answers "who is NOT in the office today because of a manual mark made on the calendar page":
-vacation, sick leave, business trip, remote — plus "late" (Late arrival, with a reason), a purely
-informational mark that is not counted anywhere else (reports and percentages ignore it); a person
-can therefore appear twice (e.g. remote and late). People who are in the office (or have no mark)
+vacation, sick leave, business trip, remote — plus two purely informational marks that no report or
+percentage ever counts: "late" (Late arrival, with a reason) and "training" (Обучение, with
+time_from / time_to). A person can therefore appear more than once (e.g. remote and training). People who are in the office (or have no mark)
 are never listed. "Today" is the current date in each office's own timezone, so Dubai/Hong
 Kong may already be on the next day while Moscow is not. Weekends and office holidays are
 non-working days (nothing is listed, except a remote mark someone made on purpose).
@@ -38,7 +38,7 @@ from flask import Response, abort, request
 
 from server.attendance_db import UI_LABELS
 
-API_STATUSES = ("vacation", "sick", "trip", "remote", "late")  # "late" = Late arrival (informational)
+API_STATUSES = ("vacation", "sick", "trip", "remote", "late", "training")  # late / training: informational marks
 _ABSENCE_ONLY = ("vacation", "sick", "trip")  # masked by an office holiday (same as the report)
 
 _FAIL_LIMIT = 10
@@ -141,6 +141,7 @@ def register_status_api(app, *, settings, repository, store) -> None:
             absences = store.get_absences(lo, hi)
             holidays = store.get_holidays(lo, hi)
             late_marks = store.get_late(lo, hi) if "late" in statuses else {}
+            training_marks = store.get_training(lo, hi) if "training" in statuses else {}
             people = [e for e in store.list_employees() if e.office in allowed]
             people.sort(key=lambda e: (e.sort_order, e.full_name))
             for office in allowed:
@@ -170,6 +171,14 @@ def register_status_api(app, *, settings, repository, store) -> None:
                         employees_out.append({
                             "name": e.full_name, "office": e.office, "dep": e.dep, "job_title": e.job_title,
                             "status": "late", "status_label": "Late arrival", "reason": reason,
+                        })
+                    hours = training_marks.get((e.id, today))
+                    if hours is not None:
+                        counts["training"] += 1
+                        employees_out.append({
+                            "name": e.full_name, "office": e.office, "dep": e.dep, "job_title": e.job_title,
+                            "status": "training", "status_label": "Обучение",
+                            "time_from": hours[0], "time_to": hours[1],
                         })
         return _json({
             "generated_at": now_utc.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
