@@ -4,17 +4,19 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}OfficePresence{% endblock %}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=Barlow:wght@300;400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     {% block head %}{% endblock %}
 </head>
 <body>
-{% if session.get('logged_in') %}
 <header class="topbar">
     <div class="topbar-inner">
         <span class="brand">
-            <img src="{{ url_for('static', filename='brand.gif') }}" alt="" class="brand-icon">
-            OfficePresence
+            <img src="{{ url_for('static', filename='logo.svg') }}" alt="White Square Partners" class="brand-logo">
+            <span class="nav-tag">OfficePresence</span>
         </span>
+        {% if session.get('logged_in') %}
         <nav>
             {% if session.get('role') == 'admin' %}
             <a href="{{ url_for('dashboard') }}" class="{{ 'active' if request.endpoint == 'dashboard' else '' }}">Дашборд</a>
@@ -29,9 +31,9 @@
             <span class="username">{{ session.get('username') }}</span>
             <button type="submit">Выйти</button>
         </form>
+        {% endif %}
     </div>
 </header>
-{% endif %}
 
 <main class="container {% block container_class %}{% endblock %}">
     {% with messages = get_flashed_messages() %}
@@ -46,5 +48,10 @@
 
     {% block content %}{% endblock %}
 </main>
+
+<footer class="site-footer">
+    <span class="footer-brand">White Square Partners</span>
+    <span class="footer-note">Внутреннее использование</span>
+</footer>
 </body>
 </html>
