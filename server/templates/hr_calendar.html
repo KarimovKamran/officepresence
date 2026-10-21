@@ -23,6 +23,7 @@
         <input type="search" id="hr-search" class="hol-name" placeholder="{{ _('Поиск по имени') }}" autocomplete="off">
         <label>{{ _('Остаток отпуска на дату') }} <input type="date" id="hr-asof"></label>
         <a class="nav-btn" href="{{ url_for('hr_export', year=year) }}">{{ _('Скачать Excel') }}</a>
+        <button type="button" class="nav-btn" id="sum-open">{{ _('Сводка (Word)') }}</button>
     </div>
 </div>
 
@@ -46,6 +47,36 @@
     <button type="button" class="ctx-item" data-act="holiday-clear">{{ _('Снять праздничный день') }}</button>
     <div class="ctx-sep"></div>
     <button type="button" class="ctx-item" data-act="clear">{{ _('Очистить отметку') }}</button>
+</div>
+
+<div class="modal-back" id="sum-modal" hidden>
+    <form class="modal" id="sum-form" method="get" action="{{ url_for('hr_summary') }}" autocomplete="off">
+        <h3>{{ _('Сводка по графику отпусков') }}</h3>
+        <p class="muted">{{ _('Текстовое письмо для коллег (файл Word): блок на каждую неделю, в нём «И.Фамилия - период». Отпуск человека показывается целиком в каждой неделе, которой он касается.') }}</p>
+        <div class="modal-row">
+            <label>{{ _('с') }} <input type="date" name="from" id="sum-from" required></label>
+            <label>{{ _('по') }} <input type="date" name="to" id="sum-to" required></label>
+        </div>
+        <div class="modal-row">
+            <label><input type="checkbox" name="vac" value="1" checked> {{ _('Отпуска') }}</label>
+            <label><input type="checkbox" name="rw" value="1" checked> {{ _('Удалённая работа') }}</label>
+            <label><input type="checkbox" name="bt" value="1"> {{ _('Командировки') }}</label>
+        </div>
+        <div class="modal-row">
+            <label>{{ _('Офис') }}
+                <select name="office">
+                    <option value="">{{ _('Все офисы') }}</option>
+                    {% for o in offices %}<option value="{{ o }}">{{ o }}</option>{% endfor %}
+                </select>
+            </label>
+        </div>
+        <p class="modal-err" id="sum-err"></p>
+        <div class="modal-actions">
+            <button type="submit" class="nav-btn nav-today">{{ _('Скачать') }}</button>
+            <button type="button" class="nav-btn" id="sum-cancel">{{ _('Отмена') }}</button>
+        </div>
+        <p class="muted small">{{ _('Отпуск = V, PV, SL и UL. Больничные в сводку не попадают.') }}</p>
+    </form>
 </div>
 
 <h2>{{ _('Легенда') }}</h2>
@@ -270,6 +301,30 @@
             if (!res.ok) { say(res.error || 'Error', true); return; }
             D.asof = asof.value; document.getElementById('asof-txt').textContent = asofText(); say(T('Сохранено.'));
         });
+    });
+    // ---------------------------------------------------------------- "Сводка (Word)"
+    var sumModal = document.getElementById('sum-modal'), sumFrom = document.getElementById('sum-from'), sumTo = document.getElementById('sum-to');
+    var sumErr = document.getElementById('sum-err'), sumForm = document.getElementById('sum-form');
+    function iso(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+    document.getElementById('sum-open').addEventListener('click', function () {
+        if (!sumFrom.value) {
+            var t0 = new Date(D.today + 'T00:00:00'), mon = new Date(t0);
+            mon.setDate(t0.getDate() - ((t0.getDay() + 6) % 7));            // Monday of this week
+            var lastDay = new Date(t0.getFullYear(), t0.getMonth() + 2, 0);  // end of next month
+            sumFrom.value = iso(mon); sumTo.value = iso(lastDay);
+        }
+        sumErr.textContent = ''; sumModal.hidden = false;
+    });
+    document.getElementById('sum-cancel').addEventListener('click', function () { sumModal.hidden = true; });
+    sumModal.addEventListener('mousedown', function (ev) { if (ev.target === sumModal) sumModal.hidden = true; });
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') sumModal.hidden = true; });
+    sumForm.addEventListener('submit', function (ev) {
+        var msg = '';
+        if (!sumFrom.value || !sumTo.value || sumTo.value < sumFrom.value) msg = T('Укажите период: дата «с» не позже даты «по».');
+        else if ((new Date(sumTo.value) - new Date(sumFrom.value)) / 864e5 > 366) msg = T('Период не может быть длиннее года.');
+        else if (!sumForm.querySelector('input[type=checkbox]:checked')) msg = T('Выберите, что включить в сводку.');
+        if (msg) { ev.preventDefault(); sumErr.textContent = msg; return; }
+        setTimeout(function () { sumModal.hidden = true; }, 300);
     });
     document.getElementById('hr-office').addEventListener('change', applyFilter);
     document.getElementById('hr-search').addEventListener('input', applyFilter);

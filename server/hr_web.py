@@ -252,6 +252,42 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
             mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
 
+    # ------------------------------------------------------------------ "сводка" letter (.docx)
+    @app.get("/hr/summary")
+    @hr_required
+    def hr_summary():
+        from server import hr_summary as hs
+
+        def day_arg(name: str):
+            try:
+                return date.fromisoformat((request.args.get(name) or "").strip())
+            except ValueError:
+                return None
+
+        start, end = day_arg("from"), day_arg("to")
+        if start is None or end is None or end < start:
+            abort(400, t("Укажите период: дата «с» не позже даты «по»."))
+        if (end - start).days > 366:
+            abort(400, t("Период не может быть длиннее года."))
+        groups = [k for k in ("vac", "rw", "bt") if request.args.get(k) == "1"]
+        if not groups:
+            abort(400, t("Выберите, что включить в сводку."))
+        office = (request.args.get("office") or "").strip()
+        people = [e for e in hr_employees() if not office or e.office == office]
+        ids = {e.id for e in people}
+        # a period may begin long before / end long after the requested window and is shown whole
+        margin = timedelta(days=400)
+        marks = {k: v for k, v in store.get_absences(start - margin, end + margin, raw=True).items() if k[0] in ids}
+        holidays = store.get_holidays(start - margin, end + margin)
+        paras = hs.build_summary(people, marks, holidays, start, end, groups)
+        store.audit(current_user(), "hr-summary", f"{start.isoformat()} – {end.isoformat()}" + (f" ({office})" if office else ""))
+        return send_file(
+            io.BytesIO(hs.make_docx(paras)),
+            as_attachment=True,
+            download_name=f"Vacation_summary_{start.isoformat()}_{end.isoformat()}.docx",
+            mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+
 
 def build_workbook(store: AttendanceStore, employees, year: int, today: date) -> bytes:
     """The calendar as an .xlsx laid out like the HR sheet (legend on top, months as merged headers,

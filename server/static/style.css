@@ -407,3 +407,7 @@ table.cal.hr td.cell.hk-remote { background: #bdd7ee; }
 table.cal.hr td.cell.hk-trip { background: #8497b0; }
 table.cal.hr td.cell.hk-holiday { background: #fbe5d6; }
 table.cal.hr td.mtot, table.cal.hr th.mtot-h { min-width: 46px; }
+
+/* HR summary dialog: two date inputs + checkboxes must fit the modal */
+#sum-form .modal-row { flex-wrap: wrap; gap: 10px 16px; }
+#sum-form input[type="date"] { width: 9.5em; min-width: 0; }

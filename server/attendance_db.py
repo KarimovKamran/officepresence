@@ -102,6 +102,7 @@ AUDIT_LABELS = {
     "attendance-report": "Отчёт посещаемости",
     "hr-balance": "Остаток отпуска (HR)",
     "hr-import": "Импорт из Excel (HR)",
+    "hr-summary": "Сводка отпусков (HR)",
 }
 
 # Counted as "attended" in the % columns. Matches the existing PDF report, where vacation,
