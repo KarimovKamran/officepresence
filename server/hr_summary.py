@@ -57,18 +57,25 @@ def _is_cyr(s: str) -> bool:
     return any("а" <= ch.lower() <= "я" or ch.lower() == "ё" for ch in s)
 
 
-def short_name(full_name: str) -> str:
-    """"Мареев Алексей" -> "А.Мареев"; "Павел Кузьмин" -> "П.Кузьмин"; "Evelina Kail" -> "E.Kail"."""
+def split_name(full_name: str) -> tuple[str, str]:
+    """(first name, surname) of "Мареев Алексей" / "Павел Кузьмин" / "Evelina Kail" (our list is mostly
+    "Фамилия Имя", Latin names are "First Last"). One word -> ("", the word)."""
     parts = full_name.split()
     if len(parts) < 2:
-        return full_name.strip()
+        return "", full_name.strip()
     a, b = parts[0], parts[1]
     if _is_cyr(a) and _is_cyr(b):
         name_first = a in _FIRST_NAMES and b not in _FIRST_NAMES
     else:
         name_first = True  # Latin names in our list are "First Last"
     first, last = (a, " ".join(parts[1:])) if name_first else (b, a)
-    return f"{first[0].upper()}.{last}"
+    return first, last
+
+
+def short_name(full_name: str) -> str:
+    """"Мареев Алексей" -> "А.Мареев"; "Павел Кузьмин" -> "П.Кузьмин"; "Evelina Kail" -> "E.Kail"."""
+    first, last = split_name(full_name)
+    return f"{first[0].upper()}.{last}" if first else last
 
 
 def week_title(monday: date) -> str:

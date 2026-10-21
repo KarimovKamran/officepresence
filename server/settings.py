@@ -186,6 +186,9 @@ class Settings:
     # "enabled" (default true), "show_sick" (default false: sick leave appears as a neutral
     # "Отсутствует" because it is health information), "offices" (default null = every office).
     public_calendar: dict = None
+    # Options of the "Сводка дня (Word)" button of the assistants' calendar (server/daily_summary.py);
+    # all optional, see _load_daily_summary.
+    daily_summary: dict = None
 
 
 def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
@@ -203,6 +206,7 @@ def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
     users = _load_users(raw, admin_password_hash, list(office_groups.keys()))
     api_tokens = _load_api_tokens(raw, list(office_groups.keys()))
     public_calendar = _load_public_calendar(raw, list(office_groups.keys()))
+    daily_summary = _load_daily_summary(raw)
 
     return Settings(
         udp_port=int(raw.get("udp_port", 5140)),
@@ -224,6 +228,7 @@ def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
         office_day_min_hours=float(raw.get("office_day_min_hours", 1.0)),
         api_tokens=api_tokens,
         public_calendar=public_calendar,
+        daily_summary=daily_summary,
     )
 
 
@@ -353,3 +358,21 @@ def _load_public_calendar(raw: dict, office_names: list[str]) -> dict:
         "show_sick": bool(cfg.get("show_sick", False)),
         "offices": offices,
     }
+
+
+def _load_daily_summary(raw: dict) -> dict:
+    """config.json "daily_summary" (optional): {"planned_days_ahead": 45, "training_suffix": "at the university",
+    "office_names_en": {"Москва": "Moscow"}}. An old "mail" block (v5.4, e-mail sending was withdrawn) is ignored."""
+    cfg = raw.get("daily_summary")
+    if cfg is None:
+        cfg = {}
+    if not isinstance(cfg, dict):
+        raise RuntimeError("config.json: \"daily_summary\" must be an object.")
+    out = {
+        "planned_days_ahead": int(cfg.get("planned_days_ahead", 45)),
+        "training_suffix": str(cfg.get("training_suffix", "at the university")),
+        "office_names_en": dict(cfg.get("office_names_en") or {}),
+    }
+    if out["planned_days_ahead"] < 1:
+        raise RuntimeError("config.json: daily_summary.planned_days_ahead must be a positive number of days.")
+    return out

@@ -15,6 +15,7 @@ app is available to an assistant (see webapp.py: admin_required).
 from __future__ import annotations
 
 import calendar as pycalendar
+import io
 import re
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -32,7 +33,8 @@ from flask import (
     url_for,
 )
 
-from server import attendance_report
+from server import attendance_report, daily_summary
+from server.hr_summary import make_docx
 from server.i18n import current_lang, t
 from server.attendance_db import (
     AUDIT_LABELS,
@@ -365,6 +367,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
                     active=request.form.get("active") == "1",
                     sort_order=_int_or_none(request.form.get("sort_order")),
                     hr_only=(request.form.get("hr_only") == "1") if is_admin() else None,
+                    name_en=request.form.get("name_en", ""),
                 )
             except ValueError as exc:
                 flash(t(str(exc)))
@@ -607,6 +610,29 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         except ValueError as exc:
             return jsonify({"ok": False, "error": t(str(exc))}), 400
         return jsonify({"ok": True, "days": days})
+
+    # ------------------------------------------------------------------ "Сводка дня" (Word)
+    def summary_today_of(office: str) -> date:
+        tzname = (settings.office_groups.get(office) or {}).get("timezone") or settings.timezone
+        return datetime.now(ZoneInfo(tzname)).date()
+
+    @app.get("/calendar/summary.docx")
+    @login_required
+    def calendar_summary_docx():
+        mine = allowed_offices()
+        office = request.args.get("office") or ""
+        offices = [office] if office in mine else mine  # a foreign office is ignored, never exposed
+        if not offices:
+            abort(404)
+        lines = daily_summary.build_lines(store, offices, summary_today_of, settings.daily_summary)
+        day = summary_today_of(offices[0])
+        store.audit(current_user(), "daily-summary", f"{day.isoformat()}: {', '.join(offices)}")
+        return send_file(
+            io.BytesIO(make_docx(lines)),
+            as_attachment=True,
+            download_name=f"Office_schedule_{day.isoformat()}.docx",
+            mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
 
     @app.post("/calendar/api/late-reasons")
     @login_required

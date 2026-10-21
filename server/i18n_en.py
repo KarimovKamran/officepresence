@@ -326,4 +326,6 @@ EN = {
     "Период не может быть длиннее года.": "The period cannot be longer than a year.",
     "Выберите, что включить в сводку.": "Choose what to include in the summary.",
     "Сводка отпусков (HR)": "Vacation summary (HR)",
+    'Сводка дня (Word)': 'Daily summary (Word)',
+    'Имя латиницей для сводки дня (Фамилия Имя; пусто — автоматически)': 'Name in Latin letters for the daily summary (Surname Name; empty = automatic)',
 }

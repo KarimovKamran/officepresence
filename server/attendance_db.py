@@ -103,6 +103,7 @@ AUDIT_LABELS = {
     "hr-balance": "Остаток отпуска (HR)",
     "hr-import": "Импорт из Excel (HR)",
     "hr-summary": "Сводка отпусков (HR)",
+    "daily-summary": "Сводка дня (Word)",
 }
 
 # Counted as "attended" in the % columns. Matches the existing PDF report, where vacation,
@@ -132,6 +133,7 @@ class Employee:
     default_status: str  # "auto": from heartbeats; "office": people without a PC (drivers…) count as in the office on working days
     start_date: Optional[date]  # first working day; earlier days are excluded from the % columns
     active: bool
+    name_en: str = ""  # "Surname Name" in Latin letters for the e-mail letter; empty = transliterate automatically
     hr_only: bool = False  # visible only in the HR calendar: not in the assistants' pages, reports, public calendar or API
 
 
@@ -258,6 +260,8 @@ class AttendanceStore:
             cols = {r["name"] for r in conn.execute("PRAGMA table_info(att_employees)")}
             if "hr_only" not in cols:
                 conn.execute("ALTER TABLE att_employees ADD COLUMN hr_only INTEGER NOT NULL DEFAULT 0")
+            if "name_en" not in cols:
+                conn.execute("ALTER TABLE att_employees ADD COLUMN name_en TEXT NOT NULL DEFAULT ''")
 
         # Makes "which logins are new?" cheap on a large heartbeat log. The table is created
         # by the listener/PresenceRepository; if it doesn't exist yet there is nothing to index.
@@ -364,6 +368,7 @@ class AttendanceStore:
             start_date=date.fromisoformat(row["start_date"]) if row["start_date"] else None,
             active=bool(row["active"]),
             hr_only=bool(row["hr_only"]) if "hr_only" in row.keys() else False,
+            name_en=(row["name_en"] or "") if "name_en" in row.keys() else "",
         )
 
     def list_employees(self, include_inactive: bool = False, include_hr_only: bool = False) -> list[Employee]:
@@ -436,6 +441,7 @@ class AttendanceStore:
         active: bool,
         sort_order: Optional[int] = None,
         hr_only: Optional[bool] = None,
+        name_en: Optional[str] = None,
     ) -> None:
         full_name = " ".join((full_name or "").split())
         if not full_name:
@@ -453,7 +459,7 @@ class AttendanceStore:
                 ).fetchone()[0]
             conn.execute(
                 "UPDATE att_employees SET full_name=?, job_title=?, dep=?, office=?, sort_order=?, "
-                "default_status=?, start_date=?, active=?, hr_only=COALESCE(?, hr_only) WHERE id=?",
+                "default_status=?, start_date=?, active=?, hr_only=COALESCE(?, hr_only), name_en=COALESCE(?, name_en) WHERE id=?",
                 (
                     full_name,
                     " ".join((job_title or "").split()),
@@ -464,6 +470,7 @@ class AttendanceStore:
                     start_date.isoformat() if start_date else None,
                     1 if active else 0,
                     None if hr_only is None else (1 if hr_only else 0),
+                    None if name_en is None else " ".join(name_en.split()),
                     employee_id,
                 ),
             )

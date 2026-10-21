@@ -26,6 +26,7 @@
                 {% for o in offices %}<option value="{{ o }}" {{ 'selected' if o == office_filter else '' }}>{{ o }}</option>{% endfor %}
             </select>
         </form>
+        <a class="nav-btn" href="{{ url_for('calendar_summary_docx', office=office_filter or None) }}">{{ _('Сводка дня (Word)') }}</a>
     </div>
 </div>
 
