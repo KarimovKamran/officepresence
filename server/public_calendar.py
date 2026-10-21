@@ -90,6 +90,7 @@ def register_public_calendar(app, *, settings, repository, store) -> None:
         }
         resp = make_response(render_template(
             "public_calendar.html", data=data, offices=offices, office_filter=office_filter, today=today,
+            q=" ".join(request.args.get("q", "").split())[:80],
             legend=[(k, labels[k]) for k in ("office", "remote", "vacation", "sick", "absent", "trip", "new") if k in labels
                     and (k != "absent" or not cfg["show_sick"])],
         ))

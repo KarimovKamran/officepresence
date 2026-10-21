@@ -20,6 +20,7 @@
                 <option value="">{{ _('Все офисы') }}</option>
                 {% for o in offices %}<option value="{{ o }}" {{ 'selected' if o == office_filter else '' }}>{{ o }}</option>{% endfor %}
             </select>
+            <input type="search" name="q" id="pc-search" class="hol-name" value="{{ q }}" placeholder="{{ _('Поиск по имени') }}" autocomplete="off" aria-label="{{ _('Поиск по имени') }}">
         </form>
     </div>
 </div>
@@ -83,8 +84,8 @@
     });
     var cur = null;
     D.employees.forEach(function (e) {
-        if (e.office !== cur) { cur = e.office; h.push('<tr class="office-row"><td colspan="' + (N + 2) + '"><span class="office-label">' + esc(cur) + '</span></td></tr>'); }
-        h.push('<tr><td class="name-col">' + esc(e.name) + '</td>');
+        if (e.office !== cur) { cur = e.office; h.push('<tr class="office-row" data-office="' + esc(cur) + '"><td colspan="' + (N + 2) + '"><span class="office-label">' + esc(cur) + '</span></td></tr>'); }
+        h.push('<tr data-office="' + esc(e.office) + '" data-name="' + esc(e.name.toLowerCase().replace(/ё/g, 'е')) + '"><td class="name-col">' + esc(e.name) + '</td>');
         for (var b = 0; b < N; b++) h.push(cell(String(e.id), e.office, b));
         h.push('<td class="pad"></td></tr>');
     });
@@ -112,6 +113,23 @@
         if (b.dataset.shift === 'today') scrollTo(idxOf(D.today), true); else shift(+b.dataset.shift);
     });
     scrollTo(idxOf(D.today), false);
+
+    // name search: any word order, "ё" = "е", part of a word is enough; keeps the text over the 5-minute reload
+    var search = document.getElementById('pc-search');
+    function applySearch() {
+        var words = search.value.trim().toLowerCase().replace(/ё/g, 'е').split(/\s+/).filter(Boolean), shown = {};
+        table.querySelectorAll('tbody tr[data-name]').forEach(function (tr) {
+            var ok = words.every(function (w) { return tr.dataset.name.indexOf(w) >= 0; });
+            tr.hidden = !ok; if (ok) shown[tr.dataset.office] = 1;
+        });
+        table.querySelectorAll('tbody tr.office-row').forEach(function (tr) { tr.hidden = words.length > 0 && !shown[tr.dataset.office]; });
+        var u = new URL(window.location.href);
+        if (search.value.trim()) u.searchParams.set('q', search.value.trim()); else u.searchParams.delete('q');
+        history.replaceState(null, '', u);
+    }
+    search.addEventListener('input', applySearch);
+    search.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') ev.preventDefault(); });
+    applySearch();
     setTimeout(function () { window.location.reload(); }, 300000);
 })();
 </script>
