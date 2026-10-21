@@ -58,4 +58,21 @@
     <input type="text" name="user" placeholder="Логин" required>
     <button type="submit">Привязать логин</button>
 </form>
+{% if can_delete %}
+<h2>Удаление</h2>
+<form method="post" action="{{ url_for('employee_delete', employee_id=emp.id) }}" class="stack-form danger-zone">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <p class="muted">
+        Сотрудник будет удалён <b>безвозвратно</b> вместе со всеми отметками из календаря
+        (отпуск, больничный, командировка, удалёнка и т. д. — {{ data_counts.marks }}; Late arrival — {{ data_counts.late }};
+        обучение — {{ data_counts.training }}) и привязками логинов ({{ data_counts.logins }}).
+        Уже скачанные файлы не изменятся, а во всех вновь сформированных отчётах (в том числе за прошлые недели) его не будет. Данные агентов (пакеты) не удаляются.
+        Если человек просто ушёл и история не нужна — это то, что надо; если он может вернуться, лучше снять
+        галочку «Показывать в отчёте и календаре» выше: тогда всё сохранится.
+    </p>
+    <label class="check"><input type="checkbox" name="ignore_logins" value="1"> Больше не показывать его логины в «Новых пользователях»</label>
+    <label class="check"><input type="checkbox" name="confirm" value="1" required> Да, удалить «{{ emp.full_name }}» безвозвратно</label>
+    <button type="submit" class="btn-danger">Удалить сотрудника</button>
+</form>
+{% endif %}
 {% endblock %}

@@ -364,6 +364,45 @@ class AttendanceStore:
             out.setdefault(r["employee_id"], []).append((r["domain"], r["user_name"]))
         return out
 
+    def employee_data_counts(self, employee_id: int) -> dict[str, int]:
+        """How much would disappear together with this employee (for the confirmation text)."""
+        with self._connect() as conn:
+            def n(table: str) -> int:
+                return int(conn.execute(f"SELECT COUNT(*) FROM {table} WHERE employee_id = ?", (employee_id,)).fetchone()[0])
+            return {
+                "marks": n("att_absences"),
+                "late": n("att_late"),
+                "training": n("att_training"),
+                "logins": n("att_logins"),
+            }
+
+    def delete_employee(self, employee_id: int, ignore_logins: bool = False) -> Optional[dict[str, int]]:
+        """Permanently removes the person with all their marks (absences, late, training) and
+        login links, in one transaction. Heartbeat history is NOT touched. Returns what was
+        removed, or None if there is no such employee. With `ignore_logins` the freed logins are put
+        on the ignore list so they do not come back as "new users"."""
+        with self._connect() as conn:
+            if conn.execute("SELECT 1 FROM att_employees WHERE id = ?", (employee_id,)).fetchone() is None:
+                return None
+            counts = {
+                "marks": conn.execute("DELETE FROM att_absences WHERE employee_id = ?", (employee_id,)).rowcount,
+                "late": conn.execute("DELETE FROM att_late WHERE employee_id = ?", (employee_id,)).rowcount,
+                "training": conn.execute("DELETE FROM att_training WHERE employee_id = ?", (employee_id,)).rowcount,
+            }
+            logins = conn.execute(
+                "SELECT domain, user_name FROM att_logins WHERE employee_id = ?", (employee_id,)
+            ).fetchall()
+            conn.execute("DELETE FROM att_logins WHERE employee_id = ?", (employee_id,))
+            if ignore_logins:
+                for r in logins:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO att_ignored_logins (domain, user_name) VALUES (?, ?)",
+                        (r["domain"], r["user_name"]),
+                    )
+            counts["logins"] = len(logins)
+            conn.execute("DELETE FROM att_employees WHERE id = ?", (employee_id,))
+        return counts
+
     def link_login(self, domain: str, user: str, employee_id: int) -> None:
         with self._connect() as conn:
             if conn.execute("SELECT 1 FROM att_employees WHERE id = ?", (employee_id,)).fetchone() is None:

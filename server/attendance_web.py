@@ -362,9 +362,33 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             flash("Сохранено.")
             return _redirect_employees()
         logins = store.logins_by_employee().get(employee_id, [])
+        can_delete = scope() is None  # admin and assistants without an office limit only
         return render_template(
-            "employee_edit.html", emp=emp, logins=logins, offices=allowed_offices(), deps=dep_choices()
+            "employee_edit.html", emp=emp, logins=logins, offices=allowed_offices(), deps=dep_choices(),
+            can_delete=can_delete, data_counts=store.employee_data_counts(employee_id) if can_delete else None,
         )
+
+    @app.post("/employees/<int:employee_id>/delete")
+    @login_required
+    def employee_delete(employee_id: int):
+        # Deleting is irreversible, so it is reserved for admin and assistants who see every office.
+        if scope() is not None:
+            abort(403)
+        emp = require_employee(employee_id)
+        if request.form.get("confirm") != "1":
+            flash("Удаление не выполнено: подтвердите галочкой.")
+            return redirect(url_for("employee_edit", employee_id=employee_id))
+        counts = store.delete_employee(employee_id, ignore_logins=request.form.get("ignore_logins") == "1")
+        if counts is None:
+            abort(404)
+        store.audit(
+            current_user(),
+            "employee-delete",
+            f"#{employee_id} {emp.full_name} ({emp.office}): отметок {counts['marks']}, опозданий {counts['late']}, "
+            f"обучений {counts['training']}, логинов {counts['logins']}",
+        )
+        flash(f"Сотрудник «{emp.full_name}» удалён вместе с отметками ({counts['marks'] + counts['late'] + counts['training']}).")
+        return _redirect_employees()
 
     @app.post("/employees/<int:employee_id>/login")
     @login_required

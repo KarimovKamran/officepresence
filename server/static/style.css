@@ -341,3 +341,8 @@ table.cal td.training:not([class*="kind-"]) { background: #e6f6f3; }
 .combo-item.chosen .ci-name::after { content: ' ✓'; color: var(--accent); }
 .combo-item.active.chosen .ci-name::after { color: #fff; }
 .combo-empty { padding: 14px 12px; font-size: 13px; color: var(--ink-dim); }
+
+/* удаление сотрудника */
+.danger-zone { max-width: 640px; border: 1px solid #b3261e; border-left-width: 3px; padding: 18px 22px; background: #fff; }
+.danger-zone p { margin: 0; }
+.stack-form button.btn-danger, button.btn-danger { background: #b3261e; border-color: #b3261e; align-self: flex-start; }
