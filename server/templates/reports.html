@@ -1,35 +1,35 @@
 {% extends "base.html" %}
-{% block title %}Отчёты — OfficePresence{% endblock %}
+{% block title %}{{ _('Отчёты') }} — OfficePresence{% endblock %}
 {% block content %}
 <div class="page-header">
-    <h1>Отчёт за период</h1>
-    <p class="muted">Собирается сразу из текущих данных и скачивается как .xlsx. На сетевую папку ничего не отправляется — только эта страница.</p>
+    <h1>{{ _('Отчёт за период') }}</h1>
+    <p class="muted">{{ _('Собирается сразу из текущих данных и скачивается как .xlsx. На сетевую папку ничего не отправляется — только эта страница.') }}</p>
 </div>
 
 <div class="presets">
-    <a href="{{ url_for('reports_page', preset='today') }}">Сегодня</a>
-    <a href="{{ url_for('reports_page', preset='this_week') }}">Эта неделя</a>
-    <a href="{{ url_for('reports_page', preset='last_7') }}">Последние 7 дней</a>
-    <a href="{{ url_for('reports_page', preset='last_30') }}">Последние 30 дней</a>
+    <a href="{{ url_for('reports_page', preset='today') }}">{{ _('Сегодня') }}</a>
+    <a href="{{ url_for('reports_page', preset='this_week') }}">{{ _('Эта неделя') }}</a>
+    <a href="{{ url_for('reports_page', preset='last_7') }}">{{ _('Последние 7 дней') }}</a>
+    <a href="{{ url_for('reports_page', preset='last_30') }}">{{ _('Последние 30 дней') }}</a>
 </div>
 
 <form method="post" action="{{ url_for('generate_report_route') }}" class="report-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>
-        С какого дня
+        {{ _('С какого дня') }}
         <input type="date" name="date_from" value="{{ date_from }}" required>
     </label>
     <label>
-        По какой день (включительно)
+        {{ _('По какой день (включительно)') }}
         <input type="date" name="date_to" value="{{ date_to }}" required>
     </label>
-    <button type="submit">Сформировать и скачать</button>
+    <button type="submit">{{ _('Сформировать и скачать') }}</button>
 </form>
 
-<h2>Ранее сформированные отчёты</h2>
+<h2>{{ _('Ранее сформированные отчёты') }}</h2>
 {% if existing_reports %}
 <table class="data-table">
-    <thead><tr><th>Файл</th></tr></thead>
+    <thead><tr><th>{{ _('Файл') }}</th></tr></thead>
     <tbody>
         {% for r in existing_reports %}
         <tr><td><a href="{{ url_for('download_existing_report', filename=r.name) }}">{{ r.name }}</a></td></tr>
@@ -37,6 +37,6 @@
     </tbody>
 </table>
 {% else %}
-<p class="muted">Пока ничего не сформировано.</p>
+<p class="muted">{{ _('Пока ничего не сформировано.') }}</p>
 {% endif %}
 {% endblock %}

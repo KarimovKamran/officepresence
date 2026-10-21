@@ -1,28 +1,28 @@
 {% extends "base.html" %}
-{% block title %}Календарь — OfficePresence{% endblock %}
+{% block title %}{{ _('Календарь') }} — OfficePresence{% endblock %}
 {% block head %}<meta name="csrf-token" content="{{ csrf_token() }}">{% endblock %}
 {% block container_class %}wide{% endblock %}
 {% block content %}
 <div class="page-header">
-    <h1>Календарь отметок</h1>
-    <p class="muted">Календарь открывается на сегодняшнем дне — он стоит рядом с именем сотрудника; прокручивайте вправо (будущее) и влево (прошлое): доступно 3 месяца назад и 4 вперёд, дальше — кнопкой «Перейти». <b>Правая кнопка мыши</b> по дню (или по выделенным протяжкой дням) открывает меню отметок; можно и выбрать тип в палитре и кликать/протягивать по дням.</p>
+    <h1>{{ _('Календарь отметок') }}</h1>
+    <p class="muted">{{ _('Календарь открывается на сегодняшнем дне — он стоит рядом с именем сотрудника; прокручивайте вправо (будущее) и влево (прошлое): доступно 3 месяца назад и 4 вперёд, дальше — кнопкой «Перейти».') }} <b>{{ _('Правая кнопка мыши') }}</b> {{ _('по дню (или по выделенным протяжкой дням) открывает меню отметок; можно и выбрать тип в палитре и кликать/протягивать по дням.') }}</p>
 </div>
 
 <div class="cal-nav">
     <div class="cal-jump">
-        <button type="button" class="nav-btn" data-shift="-3">« 3 мес.</button>
-        <button type="button" class="nav-btn" data-shift="-1">‹ месяц</button>
-        <button type="button" class="nav-btn nav-today" data-shift="today">Сегодня</button>
-        <button type="button" class="nav-btn" data-shift="1">месяц ›</button>
-        <button type="button" class="nav-btn" data-shift="3">3 мес. »</button>
+        <button type="button" class="nav-btn" data-shift="-3">{{ _('« 3 мес.') }}</button>
+        <button type="button" class="nav-btn" data-shift="-1">{{ _('‹ месяц') }}</button>
+        <button type="button" class="nav-btn nav-today" data-shift="today">{{ _('Сегодня') }}</button>
+        <button type="button" class="nav-btn" data-shift="1">{{ _('месяц ›') }}</button>
+        <button type="button" class="nav-btn" data-shift="3">{{ _('3 мес. »') }}</button>
     </div>
     <div class="cal-jump">
-        <label>Перейти к дате <input type="date" id="jump-date" value="{{ anchor.isoformat() }}"></label>
-        <button type="button" class="nav-btn" id="jump-go">Перейти</button>
+        <label>{{ _('Перейти к дате') }} <input type="date" id="jump-date" value="{{ anchor.isoformat() }}"></label>
+        <button type="button" class="nav-btn" id="jump-go">{{ _('Перейти') }}</button>
         <form method="get" action="{{ url_for('calendar_page') }}" class="inline-form">
             <input type="hidden" name="center" value="{{ anchor.isoformat() }}">
             <select name="office" onchange="this.form.submit()">
-                <option value="">Все офисы</option>
+                <option value="">{{ _('Все офисы') }}</option>
                 {% for o in offices %}<option value="{{ o }}" {{ 'selected' if o == office_filter else '' }}>{{ o }}</option>{% endfor %}
             </select>
         </form>
@@ -33,24 +33,24 @@
     {% for k in kinds %}
     <button type="button" class="pal kind-{{ k }}" data-kind="{{ k }}">{{ kind_labels[k] }}</button>
     {% endfor %}
-    <button type="button" class="pal kind-late-btn" data-kind="late" title="Опоздание: нигде не учитывается, только передаётся по API">Late arrival</button>
-    <button type="button" class="pal kind-training-btn" data-kind="training" title="Обучение с указанием времени «с — по»: нигде не учитывается, только передаётся по API">Обучение</button>
-    <button type="button" class="pal kind-holiday" data-kind="holiday" title="Отмечается в строках «Праздники» вверху таблицы">Праздник офиса</button>
-    <button type="button" class="pal pal-clear" data-kind="clear">Очистить</button>
-    <span class="muted" id="pal-hint">Тип не выбран — можно выделять дни и нажимать правую кнопку</span>
+    <button type="button" class="pal kind-late-btn" data-kind="late" title="{{ _('Опоздание: нигде не учитывается, только передаётся по API') }}">Late arrival</button>
+    <button type="button" class="pal kind-training-btn" data-kind="training" title="{{ _('Обучение с указанием времени «с — по»: нигде не учитывается, только передаётся по API') }}">{{ _('Обучение') }}</button>
+    <button type="button" class="pal kind-holiday" data-kind="holiday" title="{{ _('Отмечается в строках «Праздники» вверху таблицы') }}">{{ _('Праздник офиса') }}</button>
+    <button type="button" class="pal pal-clear" data-kind="clear">{{ _('Очистить') }}</button>
+    <span class="muted" id="pal-hint">{{ _('Тип не выбран — можно выделять дни и нажимать правую кнопку') }}</span>
 </div>
 <div class="palette palette-2">
-    <label class="reason-box">Причина Late arrival
+    <label class="reason-box">{{ _('Причина Late arrival') }}
         <select id="late-reason"></select>
     </label>
-    <input type="text" id="reason-new" class="hol-name" maxlength="80" placeholder="Новая причина">
-    <button type="button" class="nav-btn" id="reason-add">Добавить причину</button>
-    <button type="button" class="nav-btn" id="reason-del" title="Удаляет причину из списка; уже сделанные отметки сохраняют текст">Удалить выбранную</button>
-    <input type="text" id="hol-name" class="hol-name" maxlength="80" placeholder="Название праздника (необязательно)">
+    <input type="text" id="reason-new" class="hol-name" maxlength="80" placeholder="{{ _('Новая причина') }}">
+    <button type="button" class="nav-btn" id="reason-add">{{ _('Добавить причину') }}</button>
+    <button type="button" class="nav-btn" id="reason-del" title="{{ _('Удаляет причину из списка; уже сделанные отметки сохраняют текст') }}">{{ _('Удалить выбранную') }}</button>
+    <input type="text" id="hol-name" class="hol-name" maxlength="80" placeholder="{{ _('Название праздника (необязательно)') }}">
 </div>
 
 <div class="cal-scroll" id="cal-scroll"><table class="cal" id="cal"></table></div>
-{% if not employees %}<p class="muted">Нет сотрудников. Заполните список на странице «Сотрудники».</p>{% endif %}
+{% if not employees %}<p class="muted">{{ _('Нет сотрудников. Заполните список на странице «Сотрудники».') }}</p>{% endif %}
 <p class="muted" id="cal-status"></p>
 
 <div class="ctx" id="ctx" hidden>
@@ -61,93 +61,93 @@
         <div class="ctx-late">
             <div class="ctx-sub">Late arrival</div>
             <select id="ctx-reason"></select>
-            <div class="ctx-row"><input type="text" id="ctx-reason-new" maxlength="80" placeholder="Новая причина"><button type="button" id="ctx-reason-add" title="Сохранить причину в список">＋</button></div>
-            <button type="button" class="ctx-item kind-late-btn" data-act="late">Отметить Late arrival</button>
-            <button type="button" class="ctx-item" data-act="late-clear">Снять Late arrival</button>
+            <div class="ctx-row"><input type="text" id="ctx-reason-new" maxlength="80" placeholder="{{ _('Новая причина') }}"><button type="button" id="ctx-reason-add" title="{{ _('Сохранить причину в список') }}">＋</button></div>
+            <button type="button" class="ctx-item kind-late-btn" data-act="late">{{ _('Отметить Late arrival') }}</button>
+            <button type="button" class="ctx-item" data-act="late-clear">{{ _('Снять Late arrival') }}</button>
         </div>
         <div class="ctx-sep"></div>
-        <button type="button" class="ctx-item kind-training-btn" data-act="training">Обучение…</button>
-        <button type="button" class="ctx-item" data-act="training-clear">Снять обучение</button>
+        <button type="button" class="ctx-item kind-training-btn" data-act="training">{{ _('Обучение…') }}</button>
+        <button type="button" class="ctx-item" data-act="training-clear">{{ _('Снять обучение') }}</button>
         <div class="ctx-sep"></div>
-        <button type="button" class="ctx-item" data-act="clear">Очистить отметку</button>
+        <button type="button" class="ctx-item" data-act="clear">{{ _('Очистить отметку') }}</button>
     </div>
     <div id="ctx-hol" hidden>
-        <input type="text" id="ctx-hol-name" maxlength="80" placeholder="Название праздника">
-        <button type="button" class="ctx-item kind-holiday" data-act="holiday">Отметить как праздник</button>
-        <button type="button" class="ctx-item" data-act="clear">Снять праздник</button>
+        <input type="text" id="ctx-hol-name" maxlength="80" placeholder="{{ _('Название праздника') }}">
+        <button type="button" class="ctx-item kind-holiday" data-act="holiday">{{ _('Отметить как праздник') }}</button>
+        <button type="button" class="ctx-item" data-act="clear">{{ _('Снять праздник') }}</button>
     </div>
 </div>
 
 <div class="modal-back" id="train-modal" hidden>
     <form class="modal" id="train-form" autocomplete="off">
-        <h3>Обучение</h3>
+        <h3>{{ _('Обучение') }}</h3>
         <p class="muted" id="train-who"></p>
         <div class="modal-row">
-            <label>с <input type="time" id="train-from" value="10:00" required></label>
-            <label>по <input type="time" id="train-to" value="18:00" required></label>
+            <label>{{ _('с') }} <input type="time" id="train-from" value="10:00" required></label>
+            <label>{{ _('по') }} <input type="time" id="train-to" value="18:00" required></label>
         </div>
         <p class="modal-err" id="train-err"></p>
         <div class="modal-actions">
-            <button type="submit" class="nav-btn nav-today">Сохранить</button>
-            <button type="button" class="nav-btn" id="train-cancel">Отмена</button>
+            <button type="submit" class="nav-btn nav-today">{{ _('Сохранить') }}</button>
+            <button type="button" class="nav-btn" id="train-cancel">{{ _('Отмена') }}</button>
         </div>
-        <p class="muted small">Те же часы ставятся на каждый выбранный день. Обучение нигде не учитывается, видно только в календарях и через API.</p>
+        <p class="muted small">{{ _('Те же часы ставятся на каждый выбранный день. Обучение нигде не учитывается, видно только в календарях и через API.') }}</p>
     </form>
 </div>
 
 <script type="application/json" id="cal-data">{{ cal_data|tojson }}</script>
 
-<h2>Внести период (в том числе на будущие месяцы)</h2>
+<h2>{{ _('Внести период (в том числе на будущие месяцы)') }}</h2>
 <form method="post" action="{{ url_for('calendar_range') }}" class="report-form wide-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label>Сотрудник
+    <label>{{ _('Сотрудник') }}
         <select name="employee_id" id="emp-select" required>
-            <option value="">— выберите —</option>
+            <option value="">{{ _('— выберите —') }}</option>
             {% for office, dep, people in employee_groups %}
-            <optgroup label="{{ office }} · {{ dep or 'без отдела' }}">
+            <optgroup label="{{ office }} · {{ dep or _('без отдела') }}">
                 {% for e in people %}<option value="{{ e.id }}" data-office="{{ e.office }}" data-dep="{{ dep }}" data-job="{{ e.job_title }}">{{ e.full_name }}</option>{% endfor %}
             </optgroup>
             {% endfor %}
         </select>
     </label>
-    <label>С <input type="date" name="start" value="{{ default_range_start }}" required></label>
-    <label>По (включительно) <input type="date" name="end" value="{{ default_range_start }}" required></label>
-    <label>Тип
+    <label>{{ _('С') }} <input type="date" name="start" value="{{ default_range_start }}" required></label>
+    <label>{{ _('По (включительно)') }} <input type="date" name="end" value="{{ default_range_start }}" required></label>
+    <label>{{ _('Тип') }}
         <select name="kind" required>
             {% for k in kinds %}<option value="{{ k }}" {{ 'selected' if k == 'vacation' else '' }}>{{ kind_labels[k] }}</option>{% endfor %}
-            <option value="late">Late arrival (опоздание, ни на что не влияет)</option>
-            <option value="late-clear">Снять Late arrival</option>
-            <option value="training">Обучение (укажите время, ни на что не влияет)</option>
-            <option value="training-clear">Снять обучение</option>
-            <option value="clear">Очистить отметки</option>
+            <option value="late">{{ _('Late arrival (опоздание, ни на что не влияет)') }}</option>
+            <option value="late-clear">{{ _('Снять Late arrival') }}</option>
+            <option value="training">{{ _('Обучение (укажите время, ни на что не влияет)') }}</option>
+            <option value="training-clear">{{ _('Снять обучение') }}</option>
+            <option value="clear">{{ _('Очистить отметки') }}</option>
         </select>
     </label>
-    <label>Причина (для Late arrival)
+    <label>{{ _('Причина (для Late arrival)') }}
         <select name="late_reason">
-            <option value="">— без причины —</option>
+            <option value="">{{ _('— без причины —') }}</option>
             {% for r in reasons %}<option value="{{ r.text }}">{{ r.text }}</option>{% endfor %}
         </select>
     </label>
-    <label>Обучение: с <input type="time" name="time_from" value="10:00"></label>
-    <label>по <input type="time" name="time_to" value="18:00"></label>
-    <button type="submit">Применить</button>
+    <label>{{ _('Обучение: с') }} <input type="time" name="time_from" value="10:00"></label>
+    <label>{{ _('по') }} <input type="time" name="time_to" value="18:00"></label>
+    <button type="submit">{{ _('Применить') }}</button>
 </form>
 
-<h2>Праздники офисов</h2>
-<p class="muted">Праздничный день в таблице отчёта подписывается «Holiday» и не входит в расчёт % посещения. Если сотрудника вручную отметили «В офисе» или «Удалёнка» на этот день — отметка сильнее праздника (человек работал).</p>
+<h2>{{ _('Праздники офисов') }}</h2>
+<p class="muted">{{ _('Праздничный день в таблице отчёта подписывается «Holiday» и не входит в расчёт % посещения. Если сотрудника вручную отметили «В офисе» или «Удалёнка» на этот день — отметка сильнее праздника (человек работал).') }}</p>
 <form method="post" action="{{ url_for('calendar_holiday_form') }}" class="report-form wide-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <fieldset class="office-checks">
-        <legend>Офисы</legend>
+        <legend>{{ _('Офисы') }}</legend>
         {% for o in offices %}<label class="check"><input type="checkbox" name="office" value="{{ o }}" {{ 'checked' if offices|length == 1 else '' }}> {{ o }}</label>{% endfor %}
     </fieldset>
-    <label>С <input type="date" name="start" value="{{ default_range_start }}" required></label>
-    <label>По (включительно) <input type="date" name="end" value="{{ default_range_start }}" required></label>
-    <label>Название <input type="text" name="name" maxlength="80" placeholder="например, Новый год"></label>
-    <label>Действие
-        <select name="action"><option value="set">Отметить как праздник</option><option value="clear">Снять праздник</option></select>
+    <label>{{ _('С') }} <input type="date" name="start" value="{{ default_range_start }}" required></label>
+    <label>{{ _('По (включительно)') }} <input type="date" name="end" value="{{ default_range_start }}" required></label>
+    <label>{{ _('Название') }} <input type="text" name="name" maxlength="80" placeholder="{{ _('например, Новый год') }}"></label>
+    <label>{{ _('Действие') }}
+        <select name="action"><option value="set">{{ _('Отметить как праздник') }}</option><option value="clear">{{ _('Снять праздник') }}</option></select>
     </label>
-    <button type="submit">Применить</button>
+    <button type="submit">{{ _('Применить') }}</button>
 </form>
 
 <script>
@@ -158,8 +158,8 @@
     var wrap = document.getElementById('cal-scroll');
     var status = document.getElementById('cal-status');
     var hint = document.getElementById('pal-hint');
-    var MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
-    var DOW = ['вс','пн','вт','ср','чт','пт','сб'];
+    var MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'].map(function (m) { return T(m); });
+    var DOW = ['вс','пн','вт','ср','чт','пт','сб'].map(function (d) { return T(d); });
     var DAY = 864e5;
     function pad(n) { return (n < 10 ? '0' : '') + n; }
     function isoOf(ms) { var d = new Date(ms); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); }
@@ -180,14 +180,14 @@
         if (day === D.today) cls += ' today';
         if (tr.classList.contains('holiday-row')) {
             var hn = (D.holidays[tr.dataset.office] || {})[day];
-            if (hn !== undefined) { cls += ' kind-holiday'; text = 'П'; title = hn; }
+            if (hn !== undefined) { cls += ' kind-holiday'; text = T('П'); title = hn; }
         } else {
             var id = tr.dataset.emp, kind = (D.marks[id] || {})[day], late = (D.late[id] || {})[day];
             var hol = (D.holidays[tr.dataset.office] || {})[day];
-            if (hol !== undefined) { cls += ' hol'; title = 'Праздник' + (hol ? ': ' + hol : ''); }
+            if (hol !== undefined) { cls += ' hol'; title = T('Праздник') + (hol ? ': ' + hol : ''); }
             if (kind) { cls += ' kind-' + kind; text = D.short[kind]; title = (title ? title + '; ' : '') + D.labels[kind]; }
             var tr_ = (D.training[id] || {})[day];
-            if (tr_) { cls += ' training'; if (!kind) text = 'Обу'; title = (title ? title + '; ' : '') + 'Обучение ' + tr_[0] + '–' + tr_[1]; }
+            if (tr_) { cls += ' training'; if (!kind) text = T('Обу'); title = (title ? title + '; ' : '') + T('Обучение {from}–{to}', { from: tr_[0], to: tr_[1] }); }
             if (late !== undefined) { cls += ' late'; if (!kind && !tr_) text = 'LA'; title = (title ? title + '; ' : '') + 'Late arrival' + (late ? ': ' + late : ''); }
         }
         return { cls: cls, text: text, title: title };
@@ -205,7 +205,7 @@
 
     // ---------------------------------------------------------------- build the grid
     function build() {
-        var h = ['<thead><tr class="r-month"><th class="name-col" rowspan="2">Сотрудник</th>'];
+        var h = ['<thead><tr class="r-month"><th class="name-col" rowspan="2">' + T('Сотрудник') + '</th>'];
         var s = 0;
         while (s < N) {
             var d = new Date(t0 + s * DAY), m = d.getUTCMonth(), y = d.getUTCFullYear(), e = s;
@@ -223,7 +223,7 @@
         var tmp = document.createElement('tr');
         D.holidayOffices.forEach(function (o) {
             tmp.className = 'holiday-row'; tmp.dataset.office = o;
-            h.push('<tr class="holiday-row" data-office="' + esc(o) + '"><td class="name-col">Праздники — ' + esc(o) + '</td>');
+            h.push('<tr class="holiday-row" data-office="' + esc(o) + '"><td class="name-col">' + esc(T('Праздники — {office}', { office: o })) + '</td>');
             for (var i3 = 0; i3 < N; i3++) h.push(cellHtml(tmp, i3));
             h.push('<td class="pad"></td></tr>');
         });
@@ -293,7 +293,7 @@
     function selText() {
         if (!sel) return '';
         var n = sel.b - sel.a + 1;
-        return (days[sel.a] === days[sel.b] ? ru(days[sel.a]) : ru(days[sel.a]) + ' – ' + ru(days[sel.b])) + ' (' + n + ' дн.)';
+        return (days[sel.a] === days[sel.b] ? ru(days[sel.a]) : ru(days[sel.a]) + ' – ' + ru(days[sel.b])) + ' (' + T('{n} дн.', { n: n }) + ')';
     }
 
     palette.addEventListener('click', function (ev) {
@@ -301,8 +301,8 @@
         var same = kind === b.dataset.kind;
         kind = same ? null : b.dataset.kind;
         palette.querySelectorAll('.pal').forEach(function (x) { x.classList.toggle('on', !same && x === b); });
-        hint.textContent = !kind ? 'Тип не выбран — можно выделять дни и нажимать правую кнопку'
-            : 'Режим: ' + (kind === 'clear' ? 'очистка' : kind === 'holiday' ? 'Праздник офиса' : kind === 'late' ? 'Late arrival' : kind === 'training' ? 'Обучение' : D.labels[kind]);
+        hint.textContent = !kind ? T('Тип не выбран — можно выделять дни и нажимать правую кнопку')
+            : T('Режим: {mode}', { mode: (kind === 'clear' ? T('очистка') : kind === 'holiday' ? T('Праздник офиса') : kind === 'late' ? 'Late arrival' : kind === 'training' ? T('Обучение') : D.labels[kind]) });
     });
 
     table.addEventListener('mousedown', function (ev) {
@@ -322,7 +322,7 @@
         dragging = false;
         if (!sel) return;
         if (kind) { var tr = sel.tr, cs = selCells(); apply(kind, tr, cs, {}); clearSel(); }
-        else status.textContent = 'Выделено: ' + selText() + '. Нажмите правую кнопку мыши, чтобы выбрать отметку.';
+        else status.textContent = T('Выделено: {sel}. Нажмите правую кнопку мыши, чтобы выбрать отметку.', { sel: selText() });
     });
     document.addEventListener('mousedown', function (ev) {
         if (ev.target.closest('#ctx')) return;
@@ -335,7 +335,7 @@
     function renderReasons(pick) {
         [selPal, selCtx].forEach(function (s) {
             var keep = pick !== undefined ? pick : s.value;
-            s.innerHTML = '<option value="">— без причины —</option>' +
+            s.innerHTML = '<option value="">' + T('— без причины —') + '</option>' +
                 D.reasons.map(function (r) { return '<option value="' + esc(r.text) + '">' + esc(r.text) + '</option>'; }).join('');
             s.value = keep;
             if (s.value !== keep) s.value = '';
@@ -348,19 +348,19 @@
     }
     function reasonOp(body, pick) {
         return postJson(D.urls.reasons, body).then(function (res) {
-            if (!res.ok || !res.j.ok) { status.textContent = 'Ошибка: ' + ((res.j && res.j.error) || 'не удалось сохранить'); return false; }
+            if (!res.ok || !res.j.ok) { status.textContent = T('Ошибка: {msg}', { msg: ((res.j && res.j.error) || T('не удалось сохранить')) }); return false; }
             D.reasons = res.j.reasons; renderReasons(pick); return true;
-        }).catch(function () { status.textContent = 'Ошибка сети — не сохранено.'; return false; });
+        }).catch(function () { status.textContent = T('Ошибка сети — не сохранено.'); return false; });
     }
     document.getElementById('reason-add').addEventListener('click', function () {
         var inp = document.getElementById('reason-new'), text = inp.value.trim(); if (!text) return;
-        reasonOp({ action: 'add', text: text }, text).then(function (ok) { if (ok) { inp.value = ''; status.textContent = 'Причина сохранена.'; } });
+        reasonOp({ action: 'add', text: text }, text).then(function (ok) { if (ok) { inp.value = ''; status.textContent = T('Причина сохранена.'); } });
     });
     document.getElementById('reason-del').addEventListener('click', function () {
-        var text = selPal.value; if (!text) { status.textContent = 'Выберите причину в списке.'; return; }
+        var text = selPal.value; if (!text) { status.textContent = T('Выберите причину в списке.'); return; }
         var r = D.reasons.filter(function (x) { return x.text === text; })[0]; if (!r) return;
-        if (!confirm('Удалить причину «' + text + '» из списка? Уже сделанные отметки сохранят этот текст.')) return;
-        reasonOp({ action: 'delete', id: r.id }, '').then(function (ok) { if (ok) status.textContent = 'Причина удалена из списка.'; });
+        if (!confirm(T('Удалить причину «{text}» из списка? Уже сделанные отметки сохранят этот текст.', { text: text }))) return;
+        reasonOp({ action: 'delete', id: r.id }, '').then(function (ok) { if (ok) status.textContent = T('Причина удалена из списка.'); });
     });
     document.getElementById('ctx-reason-add').addEventListener('click', function () {
         var inp = document.getElementById('ctx-reason-new'), text = inp.value.trim(); if (!text) return;
@@ -380,7 +380,7 @@
         var isHol = tr.classList.contains('holiday-row');
         document.getElementById('ctx-emp').hidden = isHol;
         document.getElementById('ctx-hol').hidden = !isHol;
-        var who = isHol ? 'Праздники — ' + tr.dataset.office : emps[tr.dataset.emp].name;
+        var who = isHol ? T('Праздники — {office}', { office: tr.dataset.office }) : emps[tr.dataset.emp].name;
         document.getElementById('ctx-title').textContent = who + ' · ' + selText();
         selCtx.value = selPal.value;
         if (isHol) document.getElementById('ctx-hol-name').value = document.getElementById('hol-name').value;
@@ -406,7 +406,7 @@
     var tErr = document.getElementById('train-err'), tCb = null;
     function askTraining(tr, cells, cb) {
         var a = days[+cells[0].dataset.i], b = days[+cells[cells.length - 1].dataset.i];
-        document.getElementById('train-who').textContent = emps[tr.dataset.emp].name + ' · ' + (a === b ? ru(a) : ru(a) + ' – ' + ru(b)) + ' (' + cells.length + ' дн.)';
+        document.getElementById('train-who').textContent = emps[tr.dataset.emp].name + ' · ' + (a === b ? ru(a) : ru(a) + ' – ' + ru(b)) + ' (' + T('{n} дн.', { n: cells.length }) + ')';
         tErr.textContent = ''; tCb = cb; modal.hidden = false; tFrom.focus();
     }
     function closeModal() { modal.hidden = true; tCb = null; }
@@ -414,8 +414,8 @@
     modal.addEventListener('mousedown', function (ev) { if (ev.target === modal) closeModal(); });
     document.getElementById('train-form').addEventListener('submit', function (ev) {
         ev.preventDefault();
-        if (!tFrom.value || !tTo.value) { tErr.textContent = 'Укажите время «с» и «по».'; return; }
-        if (tTo.value <= tFrom.value) { tErr.textContent = 'Время «по» должно быть позже времени «с».'; return; }
+        if (!tFrom.value || !tTo.value) { tErr.textContent = T('Укажите время «с» и «по».'); return; }
+        if (tTo.value <= tFrom.value) { tErr.textContent = T('Время «по» должно быть позже времени «с».'); return; }
         var cb = tCb, f = tFrom.value, t2 = tTo.value; closeModal(); if (cb) cb(f, t2);
     });
     window.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !modal.hidden) closeModal(); });
@@ -430,7 +430,7 @@
         var start = days[+cells[0].dataset.i], end = days[+cells[cells.length - 1].dataset.i];
         var isHol = tr.classList.contains('holiday-row'), url, body, done;
         if (isHol) {
-            if (act !== 'holiday' && act !== 'clear') { status.textContent = 'В строке «Праздники» выберите «Праздник офиса» или «Очистить».'; return; }
+            if (act !== 'holiday' && act !== 'clear') { status.textContent = T('В строке «Праздники» выберите «Праздник офиса» или «Очистить».'); return; }
             var name = (opts.name !== undefined && opts.name !== '' ? opts.name : document.getElementById('hol-name').value);
             url = D.urls.holiday; body = { office: tr.dataset.office, start: start, end: end, kind: act === 'holiday' ? 'holiday' : 'clear', name: name };
             done = function () {
@@ -442,7 +442,7 @@
             };
         } else {
             var id = tr.dataset.emp;
-            if (act === 'holiday') { status.textContent = 'Праздники отмечаются в строках «Праздники — офис» вверху таблицы.'; return; }
+            if (act === 'holiday') { status.textContent = T('Праздники отмечаются в строках «Праздники — офис» вверху таблицы.'); return; }
             if (act === 'training' || act === 'training-clear') {
                 if (act === 'training' && opts.timeFrom === undefined) {
                     askTraining(tr, cells, function (tf, tt) { apply(act, tr, cells, { timeFrom: tf, timeTo: tt }); });
@@ -460,13 +460,13 @@
                 done = function () { cells.forEach(function (c) { setModel(D.marks, id, days[+c.dataset.i], act === 'clear' ? null : act); repaint(c); }); };
             }
         }
-        status.textContent = 'Сохраняю…';
+        status.textContent = T('Сохраняю…');
         postJson(url, body).then(function (res) {
-            if (!res.ok || !res.j.ok) { status.textContent = 'Ошибка: ' + ((res.j && res.j.error) || 'не удалось сохранить'); return; }
+            if (!res.ok || !res.j.ok) { status.textContent = T('Ошибка: {msg}', { msg: ((res.j && res.j.error) || T('не удалось сохранить')) }); return; }
             done();
-            var what = act === 'clear' ? 'очищено' : act === 'holiday' ? 'праздник' : act === 'late' ? 'Late arrival' : act === 'late-clear' ? 'Late arrival снят' : act === 'training' ? 'Обучение ' + opts.timeFrom + '–' + opts.timeTo : act === 'training-clear' ? 'Обучение снято' : D.labels[act];
-            status.textContent = 'Сохранено: ' + cells.length + ' дн. (' + what + ').';
-        }).catch(function () { status.textContent = 'Ошибка сети — не сохранено.'; });
+            var what = act === 'clear' ? T('очищено') : act === 'holiday' ? T('праздник') : act === 'late' ? 'Late arrival' : act === 'late-clear' ? T('Late arrival снят') : act === 'training' ? T('Обучение {from}–{to}', { from: opts.timeFrom, to: opts.timeTo }) : act === 'training-clear' ? T('Обучение снято') : D.labels[act];
+            status.textContent = T('Сохранено: {n} дн. ({what}).', { n: cells.length, what: what });
+        }).catch(function () { status.textContent = T('Ошибка сети — не сохранено.'); });
     }
 })();
 </script>
@@ -490,7 +490,7 @@
     var box = document.createElement('div'); box.className = 'combo';
     var inp = document.createElement('input');
     inp.type = 'text'; inp.className = 'combo-input'; inp.autocomplete = 'off'; inp.required = true;
-    inp.placeholder = 'Начните вводить имя или фамилию…';
+    inp.placeholder = T('Начните вводить имя или фамилию…');
     inp.setAttribute('role', 'combobox'); inp.setAttribute('aria-expanded', 'false'); inp.setAttribute('aria-autocomplete', 'list');
     var list = document.createElement('div'); list.className = 'combo-list'; list.hidden = true; list.setAttribute('role', 'listbox');
     sel.parentNode.insertBefore(box, sel);
@@ -516,7 +516,7 @@
             any = true;
             var h = document.createElement('div'); h.className = 'combo-group';
             h.innerHTML = '<span class="cg-city"></span><span class="cg-dep"></span>';
-            h.firstChild.textContent = g.office; h.lastChild.textContent = g.dep || 'без отдела';
+            h.firstChild.textContent = g.office; h.lastChild.textContent = g.dep || T('без отдела');
             list.appendChild(h);
             rows.forEach(function (it) {
                 var d = document.createElement('div'); d.className = 'combo-item'; d.setAttribute('role', 'option');
@@ -527,7 +527,7 @@
                 list.appendChild(d); shown.push({ it: it, el: d });
             });
         });
-        if (!any) { var e = document.createElement('div'); e.className = 'combo-empty'; e.textContent = 'Никого не найдено'; list.appendChild(e); }
+        if (!any) { var e = document.createElement('div'); e.className = 'combo-empty'; e.textContent = T('Никого не найдено'); list.appendChild(e); }
     }
     function open() { render(); list.hidden = false; inp.setAttribute('aria-expanded', 'true'); }
     function close() { list.hidden = true; inp.setAttribute('aria-expanded', 'false'); active = -1; }
@@ -540,7 +540,7 @@
     function choose(it) {
         chosen = it; sel.value = it.id; inp.value = it.name; inp.setCustomValidity(''); close();
     }
-    function check() { inp.setCustomValidity(chosen && inp.value === chosen.name ? '' : 'Выберите сотрудника из списка'); }
+    function check() { inp.setCustomValidity(chosen && inp.value === chosen.name ? '' : T('Выберите сотрудника из списка')); }
     check();
 
     inp.addEventListener('focus', function () { inp.select(); open(); });

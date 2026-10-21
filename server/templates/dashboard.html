@@ -1,16 +1,13 @@
 {% extends "base.html" %}
-{% block title %}Дашборд — OfficePresence{% endblock %}
+{% block title %}{{ _('Дашборд') }} — OfficePresence{% endblock %}
 {% block head %}
 <meta http-equiv="refresh" content="30">
 {% endblock %}
 {% block content %}
 <div class="page-header">
-    <h1>Кто сейчас в офисе</h1>
+    <h1>{{ _('Кто сейчас в офисе') }}</h1>
     <p class="muted">
-        Время показано по местному времени офиса каждого компьютера (для удалённой работы — по времени
-        домашнего офиса компьютера). Рабочий день начинается в 04:00 по этому местному времени.
-        Онлайн = пакет пришёл за последние {{ online_threshold_minutes }} мин.
-        Обновлено в {{ generated_at }} (страница обновляется автоматически каждые 30 секунд).
+        {{ _('Время показано по местному времени офиса каждого компьютера (для удалённой работы — по времени домашнего офиса компьютера). Рабочий день начинается в 04:00 по этому местному времени. Онлайн = пакет пришёл за последние {n} мин. Обновлено в {at} (страница обновляется автоматически каждые 30 секунд).', n=online_threshold_minutes, at=generated_at) }}
     </p>
 </div>
 
@@ -18,13 +15,13 @@
 <table class="data-table">
     <thead>
         <tr>
-            <th>Статус</th>
+            <th>{{ _('Статус') }}</th>
             {% if extra_column %}<th>{{ extra_column }}</th>{% endif %}
-            <th>Пользователь</th>
-            <th>Компьютер</th>
-            <th>Первый пакет сегодня</th>
-            <th>Последний пакет</th>
-            <th>Часов сегодня</th>
+            <th>{{ _('Пользователь') }}</th>
+            <th>{{ _('Компьютер') }}</th>
+            <th>{{ _('Первый пакет сегодня') }}</th>
+            <th>{{ _('Последний пакет') }}</th>
+            <th>{{ _('Часов сегодня') }}</th>
         </tr>
     </thead>
     <tbody>
@@ -32,16 +29,16 @@
         <tr>
             <td>
                 {% if row.online %}
-                    <span class="badge badge-online">в сети</span>
+                    <span class="badge badge-online">{{ _('в сети') }}</span>
                 {% else %}
-                    <span class="badge badge-offline">не на связи</span>
+                    <span class="badge badge-offline">{{ _('не на связи') }}</span>
                 {% endif %}
             </td>
             {% if extra_column %}<td>{{ row.home_office }}</td>{% endif %}
             <td>{{ row.user }}</td>
             <td>{{ row.host }}</td>
             <td>{{ row.first_seen_today }}</td>
-            <td>{{ row.last_seen_local }} ({{ row.minutes_ago }} мин назад)</td>
+            <td>{{ row.last_seen_local }} ({{ _('{n} мин назад', n=row.minutes_ago) }})</td>
             <td>{{ "%.2f"|format(row.hours_today) }}</td>
         </tr>
         {% endfor %}
@@ -51,21 +48,21 @@
 
 {% if office_tables %}
     {% for table in office_tables %}
-    <h2>{{ table.name or "Офис не определён" }}</h2>
+    <h2>{{ table.name or _('Офис не определён') }}</h2>
     {% if table.rows %}
         {{ presence_table(table.rows) }}
     {% else %}
-        <p class="muted">Сейчас никого нет на связи из этого офиса.</p>
+        <p class="muted">{{ _('Сейчас никого нет на связи из этого офиса.') }}</p>
     {% endif %}
     {% endfor %}
 {% else %}
-<p class="muted">Офисы не настроены (office_groups пуст в config.json).</p>
+<p class="muted">{{ _('Офисы не настроены (office_groups пуст в config.json).') }}</p>
 {% endif %}
 
-<h2>Удалёнка</h2>
+<h2>{{ _('Удалёнка') }}</h2>
 {% if remote_rows %}
-    {{ presence_table(remote_rows, extra_column="Домашний офис") }}
+    {{ presence_table(remote_rows, extra_column=_('Домашний офис')) }}
 {% else %}
-<p class="muted">За последние сутки удалённой активности не было.</p>
+<p class="muted">{{ _('За последние сутки удалённой активности не было.') }}</p>
 {% endif %}
 {% endblock %}

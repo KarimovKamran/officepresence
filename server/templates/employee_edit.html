@@ -3,36 +3,36 @@
 {% block content %}
 <div class="page-header">
     <h1>{{ emp.full_name }}</h1>
-    <p><a href="{{ url_for('employees_page') }}">← К списку сотрудников</a></p>
+    <p><a href="{{ url_for('employees_page') }}">{{ _('← К списку сотрудников') }}</a></p>
 </div>
 
 <form method="post" class="stack-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label>Имя и фамилия <input type="text" name="full_name" value="{{ emp.full_name }}" required></label>
-    <label>Должность <input type="text" name="job_title" value="{{ emp.job_title }}"></label>
-    <label>Отдел (Dep)
+    <label>{{ _('Имя и фамилия') }} <input type="text" name="full_name" value="{{ emp.full_name }}" required></label>
+    <label>{{ _('Должность') }} <input type="text" name="job_title" value="{{ emp.job_title }}"></label>
+    <label>{{ _('Отдел (Dep)') }}
         <input type="text" name="dep" value="{{ emp.dep }}" list="deps">
         <datalist id="deps">{% for d in deps %}<option value="{{ d }}">{% endfor %}</datalist>
     </label>
-    <label>Офис
+    <label>{{ _('Офис') }}
         <select name="office">{% for o in offices %}<option value="{{ o }}" {{ 'selected' if o == emp.office else '' }}>{{ o }}</option>{% endfor %}</select>
     </label>
-    <label>Порядок в таблице (меньше — выше) <input type="number" name="sort_order" value="{{ emp.sort_order }}"></label>
-    <label>Работает с <input type="date" name="start_date" value="{{ emp.start_date.isoformat() if emp.start_date else '' }}"></label>
-    <label>Если нет отметок и данных
+    <label>{{ _('Порядок в таблице (меньше — выше)') }} <input type="number" name="sort_order" value="{{ emp.sort_order }}"></label>
+    <label>{{ _('Работает с') }} <input type="date" name="start_date" value="{{ emp.start_date.isoformat() if emp.start_date else '' }}"></label>
+    <label>{{ _('Если нет отметок и данных') }}
         <select name="default_status">
-            <option value="auto" {{ 'selected' if emp.default_status == 'auto' else '' }}>оставлять пустым (по данным агента)</option>
-            <option value="office" {{ 'selected' if emp.default_status == 'office' else '' }}>считать «в офисе» по рабочим дням (нет компьютера)</option>
+            <option value="auto" {{ 'selected' if emp.default_status == 'auto' else '' }}>{{ _('оставлять пустым (по данным агента)') }}</option>
+            <option value="office" {{ 'selected' if emp.default_status == 'office' else '' }}>{{ _('считать «в офисе» по рабочим дням (нет компьютера)') }}</option>
         </select>
     </label>
-    <label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if emp.active else '' }}> Показывать в отчёте и календаре</label>
-    <button type="submit">Сохранить</button>
+    <label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if emp.active else '' }}> {{ _('Показывать в отчёте и календаре') }}</label>
+    <button type="submit">{{ _('Сохранить') }}</button>
 </form>
 
-<h2>Логины</h2>
+<h2>{{ _('Логины') }}</h2>
 {% if logins %}
 <table class="data-table">
-    <thead><tr><th>Логин</th><th></th></tr></thead>
+    <thead><tr><th>{{ _('Логин') }}</th><th></th></tr></thead>
     <tbody>
     {% for domain, user in logins %}
     <tr>
@@ -42,7 +42,7 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="domain" value="{{ domain }}">
                 <input type="hidden" name="user" value="{{ user }}">
-                <button type="submit" class="link-button">Отвязать</button>
+                <button type="submit" class="link-button">{{ _('Отвязать') }}</button>
             </form>
         </td>
     </tr>
@@ -50,29 +50,24 @@
     </tbody>
 </table>
 {% else %}
-<p class="muted">Логин не привязан.</p>
+<p class="muted">{{ _('Логин не привязан.') }}</p>
 {% endif %}
 <form method="post" action="{{ url_for('employee_add_login', employee_id=emp.id) }}" class="inline-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="text" name="domain" placeholder="Домен (например WSP)">
-    <input type="text" name="user" placeholder="Логин" required>
-    <button type="submit">Привязать логин</button>
+    <input type="text" name="domain" placeholder="{{ _('Домен (например WSP)') }}">
+    <input type="text" name="user" placeholder="{{ _('Логин') }}" required>
+    <button type="submit">{{ _('Привязать логин') }}</button>
 </form>
 {% if can_delete %}
-<h2>Удаление</h2>
+<h2>{{ _('Удаление') }}</h2>
 <form method="post" action="{{ url_for('employee_delete', employee_id=emp.id) }}" class="stack-form danger-zone">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <p class="muted">
-        Сотрудник будет удалён <b>безвозвратно</b> вместе со всеми отметками из календаря
-        (отпуск, больничный, командировка, удалёнка и т. д. — {{ data_counts.marks }}; Late arrival — {{ data_counts.late }};
-        обучение — {{ data_counts.training }}) и привязками логинов ({{ data_counts.logins }}).
-        Уже скачанные файлы не изменятся, а во всех вновь сформированных отчётах (в том числе за прошлые недели) его не будет. Данные агентов (пакеты) не удаляются.
-        Если человек просто ушёл и история не нужна — это то, что надо; если он может вернуться, лучше снять
-        галочку «Показывать в отчёте и календаре» выше: тогда всё сохранится.
+        {{ _('Сотрудник будет удалён <b>безвозвратно</b> вместе со всеми отметками из календаря (отпуск, больничный, командировка, удалёнка и т. д. — {marks}; Late arrival — {late}; обучение — {training}) и привязками логинов ({logins}). Уже скачанные файлы не изменятся, а во всех вновь сформированных отчётах (в том числе за прошлые недели) его не будет. Данные агентов (пакеты) не удаляются. Если человек просто ушёл и история не нужна — это то, что надо; если он может вернуться, лучше снять галочку «Показывать в отчёте и календаре» выше: тогда всё сохранится.', marks=data_counts.marks, late=data_counts.late, training=data_counts.training, logins=data_counts.logins)|safe }}
     </p>
-    <label class="check"><input type="checkbox" name="ignore_logins" value="1"> Больше не показывать его логины в «Новых пользователях»</label>
-    <label class="check"><input type="checkbox" name="confirm" value="1" required> Да, удалить «{{ emp.full_name }}» безвозвратно</label>
-    <button type="submit" class="btn-danger">Удалить сотрудника</button>
+    <label class="check"><input type="checkbox" name="ignore_logins" value="1"> {{ _('Больше не показывать его логины в «Новых пользователях»') }}</label>
+    <label class="check"><input type="checkbox" name="confirm" value="1" required> {{ _('Да, удалить «{name}» безвозвратно', name=emp.full_name) }}</label>
+    <button type="submit" class="btn-danger">{{ _('Удалить сотрудника') }}</button>
 </form>
 {% endif %}
 {% endblock %}

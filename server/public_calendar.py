@@ -23,8 +23,10 @@ from zoneinfo import ZoneInfo
 from flask import abort, make_response, render_template, request
 
 from server.attendance_db import UI_LABELS
+from server.i18n import current_lang, t
 
 _SHORT = {"office": "О", "remote": "У", "vacation": "Отп", "sick": "Б", "trip": "К", "new": "Н", "absent": "Отс"}
+_SHORT_EN = {"office": "Of", "remote": "R", "vacation": "Vac", "sick": "S", "trip": "T", "new": "N", "absent": "Abs"}
 
 
 def register_public_calendar(app, *, settings, repository, store) -> None:
@@ -32,13 +34,16 @@ def register_public_calendar(app, *, settings, repository, store) -> None:
     if not cfg["enabled"]:
         return  # the route does not exist (404)
     tz = ZoneInfo(settings.timezone)
-    labels = {k: v for k, v in UI_LABELS.items()}
-    labels["absent"] = "Отсутствует"
-    if not cfg["show_sick"]:
-        labels.pop("sick", None)
+    def make_labels() -> dict:
+        labels = {k: t(v) for k, v in UI_LABELS.items()}
+        labels["absent"] = t("Отсутствует")
+        if not cfg["show_sick"]:
+            labels.pop("sick", None)
+        return labels
 
     @app.get("/public/calendar")
     def public_calendar():
+        labels = make_labels()
         today = datetime.now(tz).date()
         first = date(today.year - 1, 12, 1) if today.month == 1 else date(today.year, today.month - 1, 1)
         ny, nm = (today.year + 1, 1) if today.month == 12 else (today.year, today.month + 1)
@@ -81,7 +86,7 @@ def register_public_calendar(app, *, settings, repository, store) -> None:
             "first": first.isoformat(), "last": last.isoformat(), "today": today.isoformat(),
             "employees": [{"id": e.id, "name": e.full_name, "office": e.office} for e in people],
             "holidayOffices": shown, "marks": marks, "late": late, "training": training, "holidays": holidays,
-            "labels": labels, "short": _SHORT,
+            "labels": labels, "short": _SHORT_EN if current_lang() == "en" else _SHORT,
         }
         resp = make_response(render_template(
             "public_calendar.html", data=data, offices=offices, office_filter=office_filter, today=today,

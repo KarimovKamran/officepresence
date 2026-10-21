@@ -1,23 +1,23 @@
 {% extends "base.html" %}
-{% block title %}Календарь отсутствий — OfficePresence{% endblock %}
+{% block title %}{{ _('Календарь отсутствий') }} — OfficePresence{% endblock %}
 {% block head %}<meta name="robots" content="noindex, nofollow">{% endblock %}
 {% block container_class %}wide{% endblock %}
 {% block content %}
 <div class="page-header">
-    <h1>Календарь отсутствий</h1>
-    <p class="muted">Только просмотр: текущий месяц и по месяцу назад и вперёд. Сегодняшний день — рядом с колонкой имён. Наведите курсор на ячейку, чтобы увидеть подробности (например, время обучения).</p>
+    <h1>{{ _('Календарь отсутствий') }}</h1>
+    <p class="muted">{{ _('Только просмотр: текущий месяц и по месяцу назад и вперёд. Сегодняшний день — рядом с колонкой имён. Наведите курсор на ячейку, чтобы увидеть подробности (например, время обучения).') }}</p>
 </div>
 
 <div class="cal-nav">
     <div class="cal-jump">
-        <button type="button" class="nav-btn" data-shift="-1">‹ месяц</button>
-        <button type="button" class="nav-btn nav-today" data-shift="today">Сегодня</button>
-        <button type="button" class="nav-btn" data-shift="1">месяц ›</button>
+        <button type="button" class="nav-btn" data-shift="-1">{{ _('‹ месяц') }}</button>
+        <button type="button" class="nav-btn nav-today" data-shift="today">{{ _('Сегодня') }}</button>
+        <button type="button" class="nav-btn" data-shift="1">{{ _('месяц ›') }}</button>
     </div>
     <div class="cal-jump">
         <form method="get" action="{{ url_for('public_calendar') }}" class="inline-form">
             <select name="office" onchange="this.form.submit()">
-                <option value="">Все офисы</option>
+                <option value="">{{ _('Все офисы') }}</option>
                 {% for o in offices %}<option value="{{ o }}" {{ 'selected' if o == office_filter else '' }}>{{ o }}</option>{% endfor %}
             </select>
         </form>
@@ -26,22 +26,22 @@
 
 <div class="legend">
     {% for k, label in legend %}<span class="pal kind-{{ k }}">{{ label }}</span>{% endfor %}
-    <span class="pal kind-holiday">Праздник</span>
-    <span class="pal kind-training-btn">Обучение (угол)</span>
-    <span class="pal kind-late-btn">Late arrival (угол)</span>
+    <span class="pal kind-holiday">{{ _('Праздник') }}</span>
+    <span class="pal kind-training-btn">{{ _('Обучение (угол)') }}</span>
+    <span class="pal kind-late-btn">{{ _('Late arrival (угол)') }}</span>
 </div>
 
 <div class="cal-scroll" id="cal-scroll"><table class="cal" id="cal"></table></div>
-{% if not data.employees %}<p class="muted">Нет сотрудников.</p>{% endif %}
-<p class="muted small">Обновляется автоматически каждые 5 минут.</p>
+{% if not data.employees %}<p class="muted">{{ _('Нет сотрудников.') }}</p>{% endif %}
+<p class="muted small">{{ _('Обновляется автоматически каждые 5 минут.') }}</p>
 
 <script type="application/json" id="cal-data">{{ data|tojson }}</script>
 <script>
 (function () {
     var D = JSON.parse(document.getElementById('cal-data').textContent);
     var table = document.getElementById('cal'), wrap = document.getElementById('cal-scroll');
-    var MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
-    var DOW = ['вс','пн','вт','ср','чт','пт','сб'], DAY = 864e5;
+    var MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'].map(function (m) { return T(m); });
+    var DOW = ['вс','пн','вт','ср','чт','пт','сб'].map(function (d) { return T(d); }), DAY = 864e5;
     function pad(n) { return (n < 10 ? '0' : '') + n; }
     function isoOf(ms) { var d = new Date(ms); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); }
     function msOf(iso) { return Date.parse(iso + 'T00:00:00Z'); }
@@ -55,18 +55,18 @@
         if (day === D.today) cls += ' today';
         if (emp === null) {
             var hn = (D.holidays[office] || {})[day];
-            if (hn !== undefined) { cls += ' kind-holiday'; text = 'П'; title = hn || 'Праздник'; }
+            if (hn !== undefined) { cls += ' kind-holiday'; text = T('П'); title = hn || T('Праздник'); }
         } else {
             var kind = (D.marks[emp] || {})[day], lt = (D.late[emp] || {})[day], tr = (D.training[emp] || {})[day];
             var hol = (D.holidays[office] || {})[day];
-            if (hol !== undefined) { cls += ' hol'; title = 'Праздник' + (hol ? ': ' + hol : ''); }
+            if (hol !== undefined) { cls += ' hol'; title = T('Праздник') + (hol ? ': ' + hol : ''); }
             if (kind) { cls += ' kind-' + kind; text = D.short[kind]; title = (title ? title + '; ' : '') + D.labels[kind]; }
-            if (tr) { cls += ' training'; if (!kind) text = 'Обу'; title = (title ? title + '; ' : '') + 'Обучение ' + tr[0] + '–' + tr[1]; }
+            if (tr) { cls += ' training'; if (!kind) text = T('Обу'); title = (title ? title + '; ' : '') + T('Обучение {from}–{to}', { from: tr[0], to: tr[1] }); }
             if (lt !== undefined) { cls += ' late'; if (!kind && !tr) text = 'LA'; title = (title ? title + '; ' : '') + 'Late arrival'; }
         }
         return '<td class="' + cls + ' ro"' + (title ? ' title="' + esc(title) + '"' : '') + '>' + text + '</td>';
     }
-    var h = ['<thead><tr class="r-month"><th class="name-col" rowspan="2">Сотрудник</th>'], s = 0;
+    var h = ['<thead><tr class="r-month"><th class="name-col" rowspan="2">' + T('Сотрудник') + '</th>'], s = 0;
     while (s < N) {
         var d = new Date(t0 + s * DAY), m = d.getUTCMonth(), y = d.getUTCFullYear(), e = s;
         while (e + 1 < N && new Date(t0 + (e + 1) * DAY).getUTCMonth() === m) e++;
@@ -77,7 +77,7 @@
     for (var j = 0; j < N; j++) h.push('<th class="day' + ((dows[j] === 0 || dows[j] === 6) ? ' weekend' : '') + (days[j] === D.today ? ' today' : '') + '" data-i="' + j + '">' + (+days[j].slice(8)) + '<br><span class="dow">' + DOW[dows[j]] + '</span></th>');
     h.push('</tr></thead><tbody>');
     D.holidayOffices.forEach(function (o) {
-        h.push('<tr class="holiday-row"><td class="name-col">Праздники — ' + esc(o) + '</td>');
+        h.push('<tr class="holiday-row"><td class="name-col">' + esc(T('Праздники — {office}', { office: o })) + '</td>');
         for (var a = 0; a < N; a++) h.push(cell(null, o, a));
         h.push('<td class="pad"></td></tr>');
     });

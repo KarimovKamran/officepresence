@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="{{ lang() }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,6 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=Barlow:wght@300;400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script>window.I18N = {{ js_catalog()|tojson }}; window.T = function (s, v) { var r = (window.I18N && window.I18N[s]) || s; if (v) r = r.replace(/\{(\w+)\}/g, function (m, k) { return k in v ? v[k] : m; }); return r; };</script>
     {% block head %}{% endblock %}
 </head>
 <body>
@@ -19,20 +20,27 @@
         {% if session.get('logged_in') %}
         <nav>
             {% if session.get('role') == 'admin' %}
-            <a href="{{ url_for('dashboard') }}" class="{{ 'active' if request.endpoint == 'dashboard' else '' }}">Дашборд</a>
-            <a href="{{ url_for('reports_page') }}" class="{{ 'active' if request.endpoint in ('reports_page', 'generate_report_route') else '' }}">Отчёты</a>
+            <a href="{{ url_for('dashboard') }}" class="{{ 'active' if request.endpoint == 'dashboard' else '' }}">{{ _('Дашборд') }}</a>
+            <a href="{{ url_for('reports_page') }}" class="{{ 'active' if request.endpoint in ('reports_page', 'generate_report_route') else '' }}">{{ _('Отчёты') }}</a>
             {% endif %}
-            <a href="{{ url_for('attendance_page') }}" class="{{ 'active' if request.endpoint in ('attendance_page', 'attendance_generate') else '' }}">Посещаемость</a>
-            <a href="{{ url_for('employees_page') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('employee') else '' }}">Сотрудники</a>
-            <a href="{{ url_for('calendar_page') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('calendar') else '' }}">Календарь</a>
+            <a href="{{ url_for('attendance_page') }}" class="{{ 'active' if request.endpoint in ('attendance_page', 'attendance_generate') else '' }}">{{ _('Посещаемость') }}</a>
+            <a href="{{ url_for('employees_page') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('employee') else '' }}">{{ _('Сотрудники') }}</a>
+            <a href="{{ url_for('calendar_page') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('calendar') else '' }}">{{ _('Календарь') }}</a>
             {% if session.get('role') == 'admin' or not session.get('offices') %}
-            <a href="{{ url_for('logs_page') }}" class="{{ 'active' if request.endpoint == 'logs_page' else '' }}">Логи</a>
+            <a href="{{ url_for('logs_page') }}" class="{{ 'active' if request.endpoint == 'logs_page' else '' }}">{{ _('Логи') }}</a>
             {% endif %}
         </nav>
+        {% endif %}
+        <div class="lang-switch" role="group" aria-label="Language">
+            {% set here = request.full_path.rstrip('?') %}
+            <a href="{{ url_for('set_language', code='ru', next=here) }}" class="{{ 'on' if lang() == 'ru' else '' }}" hreflang="ru" lang="ru">RU</a>
+            <a href="{{ url_for('set_language', code='en', next=here) }}" class="{{ 'on' if lang() == 'en' else '' }}" hreflang="en" lang="en">EN</a>
+        </div>
+        {% if session.get('logged_in') %}
         <form method="post" action="{{ url_for('logout') }}" class="logout-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <span class="username">{{ session.get('username') }}</span>
-            <button type="submit">Выйти</button>
+            <button type="submit">{{ _('Выйти') }}</button>
         </form>
         {% endif %}
     </div>
@@ -54,7 +62,7 @@
 
 <footer class="site-footer">
     <span class="footer-brand">White Square Partners</span>
-    <span class="footer-note">Внутреннее использование</span>
+    <span class="footer-note">{{ _('Внутреннее использование') }}</span>
 </footer>
 </body>
 </html>

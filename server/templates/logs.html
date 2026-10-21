@@ -1,37 +1,37 @@
 {% extends "base.html" %}
-{% block title %}Логи — OfficePresence{% endblock %}
+{% block title %}{{ _('Логи') }} — OfficePresence{% endblock %}
 {% block container_class %}wide{% endblock %}
 {% block content %}
 <div class="page-header">
-    <h1>Логи</h1>
-    <p class="muted">Кто и что менял: отметки в календаре, праздники, сотрудники, логины, скачанные отчёты. Новые записи сверху, время — по {{ settings_tz }}. Страница доступна только администратору и ассистентам без ограничения по офисам.</p>
+    <h1>{{ _('Логи') }}</h1>
+    <p class="muted">{{ _('Кто и что менял: отметки в календаре, праздники, сотрудники, логины, скачанные отчёты. Новые записи сверху, время — по {tz}. Страница доступна только администратору и ассистентам без ограничения по офисам.', tz=settings_tz) }}</p>
 </div>
 
 <form method="get" action="{{ url_for('logs_page') }}" class="report-form wide-form log-filter">
-    <label>Кто
+    <label>{{ _('Кто') }}
         <select name="user">
-            <option value="">все</option>
+            <option value="">{{ _('все') }}</option>
             {% for u in users %}<option value="{{ u }}" {{ 'selected' if u == f_user else '' }}>{{ u }}</option>{% endfor %}
         </select>
     </label>
-    <label>Действие
+    <label>{{ _('Действие') }}
         <select name="action">
-            <option value="">все</option>
+            <option value="">{{ _('все') }}</option>
             {% for code, label in actions %}<option value="{{ code }}" {{ 'selected' if code == f_action else '' }}>{{ label }}</option>{% endfor %}
         </select>
     </label>
-    <label>С <input type="date" name="from" value="{{ f_from }}"></label>
-    <label>По (включительно) <input type="date" name="to" value="{{ f_to }}"></label>
-    <label>Поиск по тексту <input type="text" name="q" value="{{ f_q }}" placeholder="например, Иванов"></label>
-    <button type="submit">Показать</button>
-    {% if params %}<a class="log-reset" href="{{ url_for('logs_page') }}">Сбросить</a>{% endif %}
+    <label>{{ _('С') }} <input type="date" name="from" value="{{ f_from }}"></label>
+    <label>{{ _('По (включительно)') }} <input type="date" name="to" value="{{ f_to }}"></label>
+    <label>{{ _('Поиск по тексту') }} <input type="text" name="q" value="{{ f_q }}" placeholder="{{ _('например, Иванов') }}"></label>
+    <button type="submit">{{ _('Показать') }}</button>
+    {% if params %}<a class="log-reset" href="{{ url_for('logs_page') }}">{{ _('Сбросить') }}</a>{% endif %}
 </form>
 
-<p class="muted small">Найдено записей: <b>{{ total }}</b>{% if pages > 1 %} · страница {{ page }} из {{ pages }}{% endif %}</p>
+<p class="muted small">{{ _('Найдено записей:') }} <b>{{ total }}</b>{% if pages > 1 %}{{ _(' · страница {p} из {n}', p=page, n=pages) }}{% endif %}</p>
 
 {% if rows %}
 <table class="data-table log-table">
-    <thead><tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Подробности</th></tr></thead>
+    <thead><tr><th>{{ _('Когда') }}</th><th>{{ _('Кто') }}</th><th>{{ _('Действие') }}</th><th>{{ _('Подробности') }}</th></tr></thead>
     <tbody>
     {% for r in rows %}
     <tr>
@@ -44,14 +44,14 @@
     </tbody>
 </table>
 {% else %}
-<p class="muted">Записей по этим условиям нет.</p>
+<p class="muted">{{ _('Записей по этим условиям нет.') }}</p>
 {% endif %}
 
 {% if pages > 1 %}
-<nav class="pager" aria-label="Страницы">
-    {% if page > 1 %}<a href="{{ url_for('logs_page', page=page - 1, **params) }}">← Новее</a>{% else %}<span></span>{% endif %}
+<nav class="pager" aria-label="{{ _('Страницы') }}">
+    {% if page > 1 %}<a href="{{ url_for('logs_page', page=page - 1, **params) }}">{{ _('← Новее') }}</a>{% else %}<span></span>{% endif %}
     <span class="muted">{{ page }} / {{ pages }}</span>
-    {% if page < pages %}<a href="{{ url_for('logs_page', page=page + 1, **params) }}">Старше →</a>{% else %}<span></span>{% endif %}
+    {% if page < pages %}<a href="{{ url_for('logs_page', page=page + 1, **params) }}">{{ _('Старше →') }}</a>{% else %}<span></span>{% endif %}
 </nav>
 {% endif %}
 {% endblock %}

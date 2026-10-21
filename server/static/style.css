@@ -74,7 +74,11 @@ a:hover { color: var(--accent); }
 .topbar nav a:hover { color: var(--ink); }
 .topbar nav a.active { color: var(--ink); border-bottom-color: var(--accent); }
 
-.logout-form { display: flex; align-items: center; gap: 16px; margin-left: auto; }
+.logout-form { display: flex; align-items: center; gap: 16px; }
+.lang-switch { margin-left: auto; display: flex; gap: 4px; }
+.lang-switch a { text-decoration: none; font-size: 11px; font-weight: 500; letter-spacing: 0.2em; padding: 5px 8px; border: 2px solid transparent; color: var(--ink-dim); }
+.lang-switch a:hover { color: var(--ink); }
+.lang-switch a.on { color: var(--ink); border-color: var(--ink); }
 .logout-form .username { color: var(--ink-dim); font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; }
 .logout-form button, .public-who button {
     background: transparent; border: 2px solid var(--ink); border-radius: 0; cursor: pointer; color: var(--ink);
@@ -310,11 +314,12 @@ table.cal td.training:not([class*="kind-"]) { background: #e6f6f3; }
 .public-who { display: inline-flex; align-items: center; gap: 12px; }
 
 @media (max-width: 760px) {
-    .topbar-inner { padding: 16px 24px; gap: 16px; }
+    .topbar-inner { padding: 16px 24px; gap: 12px 16px; }
+    .topbar nav { order: 5; flex: 1 1 100%; gap: 4px 20px; }
+    .topbar nav a { padding: 4px 0; }
     .brand-logo { height: 38px; }
     .container { padding: 36px 24px 56px; }
     .site-footer { padding: 20px 24px; }
-    .logout-form { margin-left: 0; }
     .login-box { margin-top: 24px; padding: 28px 22px; }
 }
 

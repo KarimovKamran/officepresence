@@ -1,18 +1,18 @@
 {% extends "base.html" %}
-{% block title %}Вход — OfficePresence{% endblock %}
+{% block title %}{{ _('Вход') }} — OfficePresence{% endblock %}
 {% block content %}
 <div class="login-box">
     <h1>OfficePresence</h1>
     <form method="post" action="{{ url_for('login_submit') }}{% if request.args.get('next') %}?next={{ request.args.get('next') }}{% endif %}">
         <label>
-            Логин
+            {{ _('Логин') }}
             <input type="text" name="username" autocomplete="username" autofocus required>
         </label>
         <label>
-            Пароль
+            {{ _('Пароль') }}
             <input type="password" name="password" autocomplete="current-password" required>
         </label>
-        <button type="submit">Войти</button>
+        <button type="submit">{{ _('Войти') }}</button>
     </form>
 </div>
 {% endblock %}

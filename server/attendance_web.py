@@ -33,6 +33,7 @@ from flask import (
 )
 
 from server import attendance_report
+from server.i18n import current_lang, t
 from server.attendance_db import (
     AUDIT_LABELS,
     KINDS,
@@ -50,6 +51,7 @@ _MONTHS_RU = [
     "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь",
 ]
 _KIND_SHORT = {"office": "О", "remote": "У", "vacation": "Отп", "sick": "Б", "trip": "К", "new": "Н"}
+_KIND_SHORT_EN = {"office": "Of", "remote": "R", "vacation": "Vac", "sick": "S", "trip": "T", "new": "N"}
 
 
 def _parse_date(value: str | None) -> date | None:
@@ -75,6 +77,9 @@ def _int_or_none(value) -> int | None:
 
 def register_attendance_routes(app, *, settings, repository, store: AttendanceStore, login_required) -> None:
     tz = ZoneInfo(settings.timezone)
+
+    def ui_labels() -> dict:
+        return {k: t(v) for k, v in UI_LABELS.items()}
 
     def today_local() -> date:
         return datetime.now(tz).date()
@@ -192,10 +197,10 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
     def attendance_generate():
         week_day = _parse_date(request.form.get("week"))
         if week_day is None:
-            flash("Некорректная дата.")
+            flash(t("Некорректная дата."))
             return redirect(url_for("attendance_page"))
         if not sorted_employees():
-            flash("Список сотрудников пуст — сначала заполните его на странице «Сотрудники».")
+            flash(t("Список сотрудников пуст — сначала заполните его на странице «Сотрудники»."))
             return redirect(url_for("employees_page"))
         path = attendance_report.generate_attendance_report(
             store,
@@ -240,7 +245,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
                     "domain": u.domain,
                     "user": u.user,
                     "office": office or "—",
-                    "last_seen": u.last_seen_utc.astimezone(tz).strftime("%d.%m.%Y %H:%M"),
+                    "last_seen": u.last_seen_utc.astimezone(tz).strftime("%Y-%m-%d %H:%M" if current_lang() == "en" else "%d.%m.%Y %H:%M"),
                     "hint_id": hint[0].id if hint else None,
                     "hint_name": hint[0].full_name if hint else None,
                 }
@@ -272,9 +277,9 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         added = store.seed_if_empty()
         if added:
             store.audit(current_user(), "seed", f"{added} сотрудников из стартового списка")
-            flash(f"Загружен стартовый список: {added} сотрудников. Теперь привяжите к ним логины ниже.")
+            flash(t("Загружен стартовый список: {n} сотрудников. Теперь привяжите к ним логины ниже.", n=added))
         else:
-            flash("Список сотрудников уже не пуст — стартовый список не загружался.")
+            flash(t("Список сотрудников уже не пуст — стартовый список не загружался."))
         return _redirect_employees()
 
     @app.post("/employees/create")
@@ -282,7 +287,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
     def employee_create():
         office = request.form.get("office", "")
         if not office_ok(office):
-            flash("Выберите офис.")
+            flash(t("Выберите офис."))
             return _redirect_employees()
         try:
             emp_id = store.add_employee(
@@ -297,10 +302,10 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             if user:
                 store.link_login(domain or "", user, emp_id)
         except ValueError as exc:
-            flash(str(exc))
+            flash(t(str(exc)))
             return _redirect_employees()
         store.audit(current_user(), "employee-add", f"{request.form.get('full_name', '').strip()} ({office})")
-        flash("Сотрудник добавлен.")
+        flash(t("Сотрудник добавлен."))
         return _redirect_employees()
 
     @app.post("/employees/link")
@@ -309,16 +314,16 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         try:
             employee_id = int(request.form.get("employee_id", ""))
         except ValueError:
-            flash("Выберите сотрудника из списка.")
+            flash(t("Выберите сотрудника из списка."))
             return _redirect_employees()
         require_employee(employee_id)
         try:
             store.link_login(request.form.get("domain", ""), request.form.get("user", ""), employee_id)
         except ValueError as exc:
-            flash(str(exc))
+            flash(t(str(exc)))
             return _redirect_employees()
         store.audit(current_user(), "login-link", f"{request.form.get('domain', '')}\\{request.form.get('user', '')} -> #{employee_id}")
-        flash("Логин привязан.")
+        flash(t("Логин привязан."))
         return _redirect_employees()
 
     @app.post("/employees/ignore")
@@ -332,7 +337,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             abort(404)
         store.ignore_login(domain, user)
         store.audit(current_user(), "login-ignore", f"{domain}\\{user}")
-        flash("Логин скрыт из списка новых (служебная учётка).")
+        flash(t("Логин скрыт из списка новых (служебная учётка)."))
         return _redirect_employees()
 
     @app.route("/employees/<int:employee_id>", methods=["GET", "POST"])
@@ -342,7 +347,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         if request.method == "POST":
             office = request.form.get("office", "")
             if not office_ok(office):
-                flash("Выберите офис.")
+                flash(t("Выберите офис."))
                 return redirect(url_for("employee_edit", employee_id=employee_id))
             try:
                 store.update_employee(
@@ -357,10 +362,10 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
                     sort_order=_int_or_none(request.form.get("sort_order")),
                 )
             except ValueError as exc:
-                flash(str(exc))
+                flash(t(str(exc)))
                 return redirect(url_for("employee_edit", employee_id=employee_id))
             store.audit(current_user(), "employee-edit", f"#{employee_id} {request.form.get('full_name', '').strip()}")
-            flash("Сохранено.")
+            flash(t("Сохранено."))
             return _redirect_employees()
         logins = store.logins_by_employee().get(employee_id, [])
         can_delete = scope() is None  # admin and assistants without an office limit only
@@ -377,7 +382,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             abort(403)
         emp = require_employee(employee_id)
         if request.form.get("confirm") != "1":
-            flash("Удаление не выполнено: подтвердите галочкой.")
+            flash(t("Удаление не выполнено: подтвердите галочкой."))
             return redirect(url_for("employee_edit", employee_id=employee_id))
         counts = store.delete_employee(employee_id, ignore_logins=request.form.get("ignore_logins") == "1")
         if counts is None:
@@ -388,7 +393,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             f"#{employee_id} {emp.full_name} ({emp.office}): отметок {counts['marks']}, опозданий {counts['late']}, "
             f"обучений {counts['training']}, логинов {counts['logins']}",
         )
-        flash(f"Сотрудник «{emp.full_name}» удалён вместе с отметками ({counts['marks'] + counts['late'] + counts['training']}).")
+        flash(t("Сотрудник «{name}» удалён вместе с отметками ({n}).", name=emp.full_name, n=counts["marks"] + counts["late"] + counts["training"]))
         return _redirect_employees()
 
     @app.post("/employees/<int:employee_id>/login")
@@ -397,14 +402,14 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         require_employee(employee_id)
         user = request.form.get("user", "").strip()
         if not user:
-            flash("Укажите логин.")
+            flash(t("Укажите логин."))
         else:
             try:
                 store.link_login(request.form.get("domain", ""), user, employee_id)
                 store.audit(current_user(), "login-link", f"{request.form.get('domain', '')}\\{user} -> #{employee_id}")
-                flash("Логин привязан.")
+                flash(t("Логин привязан."))
             except ValueError as exc:
-                flash(str(exc))
+                flash(t(str(exc)))
         return redirect(url_for("employee_edit", employee_id=employee_id))
 
     @app.post("/employees/<int:employee_id>/unlink")
@@ -418,7 +423,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         }:
             store.unlink_login(domain, user)
             store.audit(current_user(), "login-unlink", f"{domain}\\{user}")
-            flash("Логин отвязан.")
+            flash(t("Логин отвязан."))
         return redirect(url_for("employee_edit", employee_id=employee_id))
 
     # ------------------------------------------------------------------ logs
@@ -428,6 +433,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         # Журнал содержит действия по всем офисам, поэтому — только admin и ассистентам без ограничения по офисам.
         if scope() is not None:
             abort(403)
+        fmt_dt = "%Y-%m-%d %H:%M:%S" if current_lang() == "en" else "%d.%m.%Y %H:%M:%S"
         a = request.args
         day_from, day_to = _parse_date(a.get("from")), _parse_date(a.get("to"))
         since = datetime.combine(day_from, datetime.min.time(), tzinfo=tz) if day_from else None
@@ -451,10 +457,10 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
                                     ("to", day_to.isoformat() if day_to else "")) if v}
         return render_template(
             "logs.html",
-            rows=[{**r, "when": r["at_utc"].astimezone(tz).strftime("%d.%m.%Y %H:%M:%S")} for r in rows],
+            rows=[{**r, "label": t(r["label"]) if r["action"] in AUDIT_LABELS else r["label"], "when": r["at_utc"].astimezone(tz).strftime(fmt_dt)} for r in rows],
             total=total, page=page, pages=pages, per_page=per_page, settings_tz=settings.timezone,
             users=store.audit_users(),
-            actions=[(c, AUDIT_LABELS.get(c, c)) for c in store.audit_actions()],
+            actions=[(c, t(AUDIT_LABELS[c]) if c in AUDIT_LABELS else c) for c in store.audit_actions()],
             f_user=username, f_action=action, f_q=text,
             f_from=day_from.isoformat() if day_from else "", f_to=day_to.isoformat() if day_to else "",
             params=params,
@@ -513,8 +519,8 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             "training": training,
             "holidays": holidays,
             "reasons": store.list_late_reasons(),
-            "labels": UI_LABELS,
-            "short": _KIND_SHORT,
+            "labels": ui_labels(),
+            "short": _KIND_SHORT_EN if current_lang() == "en" else _KIND_SHORT,
             "kinds": list(KINDS),
             "urls": {
                 "set": url_for("calendar_api_set"),
@@ -531,7 +537,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             anchor=anchor,
             employees=employees,
             kinds=KINDS,
-            kind_labels=UI_LABELS,
+            kind_labels=ui_labels(),
             offices=mine,
             office_filter=office_filter,
             reasons=cal_data["reasons"],
@@ -548,13 +554,13 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         kind = payload.get("kind")
         employee_id = _int_or_none(payload.get("employee_id"))
         if start is None or end is None or employee_id is None or not (kind == "clear" or kind in KINDS):
-            return jsonify({"ok": False, "error": "Некорректные данные."}), 400
+            return jsonify({"ok": False, "error": t("Некорректные данные.")}), 400
         if not emp_ok(store.get_employee(employee_id)):
-            return jsonify({"ok": False, "error": "Сотрудник не найден."}), 404
+            return jsonify({"ok": False, "error": t("Сотрудник не найден.")}), 404
         try:
             days = store.set_range(employee_id, start, end, None if kind == "clear" else kind, current_user())
         except ValueError as exc:
-            return jsonify({"ok": False, "error": str(exc)}), 400
+            return jsonify({"ok": False, "error": t(str(exc))}), 400
         return jsonify({"ok": True, "days": days})
 
     @app.post("/calendar/api/late")
@@ -565,15 +571,15 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         kind = payload.get("kind")
         employee_id = _int_or_none(payload.get("employee_id"))
         if start is None or end is None or employee_id is None or kind not in ("late", "clear"):
-            return jsonify({"ok": False, "error": "Некорректные данные."}), 400
+            return jsonify({"ok": False, "error": t("Некорректные данные.")}), 400
         if not emp_ok(store.get_employee(employee_id)):
-            return jsonify({"ok": False, "error": "Сотрудник не найден."}), 404
+            return jsonify({"ok": False, "error": t("Сотрудник не найден.")}), 404
         try:
             days = store.set_late(
                 employee_id, start, end, payload.get("reason") or "", clear=(kind == "clear"), username=current_user()
             )
         except ValueError as exc:
-            return jsonify({"ok": False, "error": str(exc)}), 400
+            return jsonify({"ok": False, "error": t(str(exc))}), 400
         return jsonify({"ok": True, "days": days})
 
     @app.post("/calendar/api/training")
@@ -584,16 +590,16 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         kind = payload.get("kind")
         employee_id = _int_or_none(payload.get("employee_id"))
         if start is None or end is None or employee_id is None or kind not in ("training", "clear"):
-            return jsonify({"ok": False, "error": "Некорректные данные."}), 400
+            return jsonify({"ok": False, "error": t("Некорректные данные.")}), 400
         if not emp_ok(store.get_employee(employee_id)):
-            return jsonify({"ok": False, "error": "Сотрудник не найден."}), 404
+            return jsonify({"ok": False, "error": t("Сотрудник не найден.")}), 404
         try:
             days = store.set_training(
                 employee_id, start, end, str(payload.get("time_from") or ""), str(payload.get("time_to") or ""),
                 clear=(kind == "clear"), username=current_user(),
             )
         except ValueError as exc:
-            return jsonify({"ok": False, "error": str(exc)}), 400
+            return jsonify({"ok": False, "error": t(str(exc))}), 400
         return jsonify({"ok": True, "days": days})
 
     @app.post("/calendar/api/late-reasons")
@@ -608,11 +614,11 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             elif action == "delete":
                 reason_id = _int_or_none(payload.get("id"))
                 if reason_id is None or not store.delete_late_reason(reason_id, current_user()):
-                    return jsonify({"ok": False, "error": "Причина не найдена."}), 404
+                    return jsonify({"ok": False, "error": t("Причина не найдена.")}), 404
             else:
-                return jsonify({"ok": False, "error": "Некорректные данные."}), 400
+                return jsonify({"ok": False, "error": t("Некорректные данные.")}), 400
         except ValueError as exc:
-            return jsonify({"ok": False, "error": str(exc)}), 400
+            return jsonify({"ok": False, "error": t(str(exc))}), 400
         return jsonify({"ok": True, "reasons": store.list_late_reasons()})
 
     @app.post("/calendar/api/holiday")
@@ -623,15 +629,15 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         kind = payload.get("kind")
         office = payload.get("office", "")
         if start is None or end is None or kind not in ("holiday", "clear"):
-            return jsonify({"ok": False, "error": "Некорректные данные."}), 400
+            return jsonify({"ok": False, "error": t("Некорректные данные.")}), 400
         if not office_ok(office):
-            return jsonify({"ok": False, "error": "Нет доступа к этому офису."}), 403
+            return jsonify({"ok": False, "error": t("Нет доступа к этому офису.")}), 403
         try:
             n = store.set_holidays(
                 [office], start, end, payload.get("name") or "", clear=(kind == "clear"), username=current_user()
             )
         except ValueError as exc:
-            return jsonify({"ok": False, "error": str(exc)}), 400
+            return jsonify({"ok": False, "error": t(str(exc))}), 400
         return jsonify({"ok": True, "days": n})
 
     @app.post("/calendar/range")
@@ -642,7 +648,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         employee_id = _int_or_none(request.form.get("employee_id"))
         valid_kind = kind in ("clear", "late", "late-clear", "training", "training-clear") or kind in KINDS
         if start is None or end is None or employee_id is None or not valid_kind:
-            flash("Заполните сотрудника, даты и тип отметки.")
+            flash(t("Заполните сотрудника, даты и тип отметки."))
             return redirect(url_for("calendar_page"))
         require_employee(employee_id)
         try:
@@ -659,11 +665,11 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             else:
                 days = store.set_range(employee_id, start, end, None if kind == "clear" else kind, current_user())
         except ValueError as exc:
-            flash(str(exc))
+            flash(t(str(exc)))
             return redirect(url_for("calendar_page"))
-        what = {"clear": "очищено", "late": "Late arrival", "late-clear": "Late arrival снят",
-                "training": "Обучение", "training-clear": "Обучение снято"}.get(kind) or UI_LABELS[kind]
-        flash(f"Готово: {days} дн. ({what}).")
+        what = {"clear": t("очищено"), "late": "Late arrival", "late-clear": t("Late arrival снят"),
+                "training": t("Обучение"), "training-clear": t("Обучение снято")}.get(kind) or ui_labels()[kind]
+        flash(t("Готово: {days} дн. ({what}).", days=days, what=what))
         lo = min(start, end)
         return redirect(url_for("calendar_page", center=lo.isoformat()))
 
@@ -674,16 +680,16 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         chosen = [o for o in request.form.getlist("office") if o]
         clear = request.form.get("action") == "clear"
         if start is None or end is None or not chosen:
-            flash("Укажите даты и хотя бы один офис.")
+            flash(t("Укажите даты и хотя бы один офис."))
             return redirect(url_for("calendar_page"))
         if not all(office_ok(o) for o in chosen):
             abort(403)
         try:
             n = store.set_holidays(chosen, start, end, request.form.get("name", ""), clear=clear, username=current_user())
         except ValueError as exc:
-            flash(str(exc))
+            flash(t(str(exc)))
             return redirect(url_for("calendar_page"))
-        flash(f"Праздники {'сняты' if clear else 'отмечены'}: {n} дн.·офис.")
+        flash(t("Праздники сняты: {n} дн.·офис.", n=n) if clear else t("Праздники отмечены: {n} дн.·офис.", n=n))
         lo = min(start, end)
         return redirect(url_for("calendar_page", center=lo.isoformat()))
 

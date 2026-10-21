@@ -47,6 +47,7 @@ from server import report  # noqa: E402
 from server.attendance_db import AttendanceStore  # noqa: E402
 from server.db import PresenceRepository  # noqa: E402
 from server.settings import DEFAULT_CONFIG_PATH, Settings, load_settings  # noqa: E402
+from server.i18n import register_i18n, t
 
 _SAFE_REPORT_FILENAME = re.compile(r"^OfficePresence_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.xlsx$")
 
@@ -80,6 +81,7 @@ def create_app(settings: Settings | None = None) -> Flask:
 
     app = Flask(__name__)
     app.secret_key = settings.web_secret_key
+    register_i18n(app)
     if hasattr(app, "json"):
         app.json.ensure_ascii = False  # Cyrillic stays readable (and ~3x smaller) in the calendar's embedded JSON
 
@@ -171,7 +173,7 @@ def create_app(settings: Settings | None = None) -> Flask:
             if user["role"] != "admin" and next_url and not next_url.startswith(("/attendance", "/employees", "/calendar")):
                 next_url = ""
             return redirect(next_url or _home_for(user["role"]))
-        flash("Неверный логин или пароль.")
+        flash(t("Неверный логин или пароль."))
         return redirect(url_for("login"))
 
     @app.post("/logout")
@@ -391,11 +393,11 @@ def create_app(settings: Settings | None = None) -> Flask:
             date_from = date.fromisoformat(date_from_str)
             date_to = date.fromisoformat(date_to_str)
         except ValueError:
-            flash("Некорректные даты.")
+            flash(t("Некорректные даты."))
             return redirect(url_for("reports_page"))
 
         if date_to < date_from:
-            flash("Дата 'по' не может быть раньше даты 'с'.")
+            flash(t("Дата 'по' не может быть раньше даты 'с'."))
             return redirect(url_for("reports_page"))
 
         period_start_utc = datetime.combine(date_from, datetime.min.time(), tzinfo=tz).astimezone(timezone.utc)
