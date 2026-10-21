@@ -140,6 +140,18 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             key=lambda e: (order.get(e.office, len(order)), e.sort_order, e.id),
         )
 
+    def employee_groups(employees):
+        """[(office, dep, [Employee…])…] — для выпадающего списка: город, внутри него отдел.
+        Порядок городов — как в config.json, отделы — по первому появлению, люди — как в календаре."""
+        groups, index = [], {}
+        for e in employees:
+            key = (e.office, (e.dep or "").strip())
+            if key not in index:
+                index[key] = (key[0], key[1], [])
+                groups.append(index[key])
+            index[key][2].append(e)
+        return groups
+
     def scope_slug() -> str:
         return attendance_report.scope_slug(scope(), office_names())
 
@@ -463,6 +475,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             office_filter=office_filter,
             reasons=cal_data["reasons"],
             all_employees=sorted_employees(),
+            employee_groups=employee_groups(sorted_employees()),
             audit=[{**a, "when": a["at_utc"].astimezone(tz).strftime("%d.%m %H:%M")} for a in audit_rows[:15]],
             default_range_start=today.isoformat(),
         )

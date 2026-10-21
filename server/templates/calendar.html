@@ -101,9 +101,13 @@
 <form method="post" action="{{ url_for('calendar_range') }}" class="report-form wide-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>Сотрудник
-        <select name="employee_id" required>
+        <select name="employee_id" id="emp-select" required>
             <option value="">— выберите —</option>
-            {% for e in all_employees %}<option value="{{ e.id }}">{{ e.full_name }} ({{ e.office }})</option>{% endfor %}
+            {% for office, dep, people in employee_groups %}
+            <optgroup label="{{ office }} · {{ dep or 'без отдела' }}">
+                {% for e in people %}<option value="{{ e.id }}" data-office="{{ e.office }}" data-dep="{{ dep }}" data-job="{{ e.job_title }}">{{ e.full_name }}</option>{% endfor %}
+            </optgroup>
+            {% endfor %}
         </select>
     </label>
     <label>С <input type="date" name="start" value="{{ default_range_start }}" required></label>
@@ -476,6 +480,102 @@
             status.textContent = 'Сохранено: ' + cells.length + ' дн. (' + what + ').';
         }).catch(function () { status.textContent = 'Ошибка сети — не сохранено.'; });
     }
+})();
+</script>
+<script>
+/* Поиск сотрудника в форме «Внести период»: поле с подсказками, группы «город → отдел». */
+(function () {
+    var sel = document.getElementById('emp-select');
+    if (!sel) return;
+    var items = [], groups = [], gi = {};
+    Array.prototype.forEach.call(sel.options, function (o) {
+        if (!o.value) return;
+        var it = { id: o.value, name: o.textContent.trim(), office: o.dataset.office || '', dep: o.dataset.dep || '', job: o.dataset.job || '' };
+        it.key = norm(it.name);
+        items.push(it);
+        var k = it.office + '\u0001' + it.dep;
+        if (!(k in gi)) { gi[k] = { office: it.office, dep: it.dep, list: [] }; groups.push(gi[k]); }
+        gi[k].list.push(it);
+    });
+    function norm(t) { return String(t || '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim(); }
+
+    var box = document.createElement('div'); box.className = 'combo';
+    var inp = document.createElement('input');
+    inp.type = 'text'; inp.className = 'combo-input'; inp.autocomplete = 'off'; inp.required = true;
+    inp.placeholder = 'Начните вводить имя или фамилию…';
+    inp.setAttribute('role', 'combobox'); inp.setAttribute('aria-expanded', 'false'); inp.setAttribute('aria-autocomplete', 'list');
+    var list = document.createElement('div'); list.className = 'combo-list'; list.hidden = true; list.setAttribute('role', 'listbox');
+    sel.parentNode.insertBefore(box, sel);
+    box.appendChild(inp); box.appendChild(list);
+    sel.style.display = 'none'; sel.required = false; sel.tabIndex = -1;
+
+    var shown = [], active = -1, chosen = null;
+
+    function matches(it, q) {
+        if (!q) return true;
+        var words = q.split(' ');
+        for (var i = 0; i < words.length; i++) if (it.key.indexOf(words[i]) < 0) return false;
+        return true;
+    }
+    function render() {
+        var q = norm(inp.value);
+        if (chosen && inp.value === chosen.name) q = '';           // выбранного показываем целиком: можно сменить выбор
+        list.innerHTML = ''; shown = []; active = -1;
+        var any = false;
+        groups.forEach(function (g) {
+            var rows = g.list.filter(function (it) { return matches(it, q); });
+            if (!rows.length) return;
+            any = true;
+            var h = document.createElement('div'); h.className = 'combo-group';
+            h.innerHTML = '<span class="cg-city"></span><span class="cg-dep"></span>';
+            h.firstChild.textContent = g.office; h.lastChild.textContent = g.dep || 'без отдела';
+            list.appendChild(h);
+            rows.forEach(function (it) {
+                var d = document.createElement('div'); d.className = 'combo-item'; d.setAttribute('role', 'option');
+                d.dataset.idx = shown.length;
+                var n = document.createElement('span'); n.className = 'ci-name'; n.textContent = it.name; d.appendChild(n);
+                if (it.job) { var j = document.createElement('span'); j.className = 'ci-job'; j.textContent = it.job; d.appendChild(j); }
+                if (chosen && chosen.id === it.id) d.classList.add('chosen');
+                list.appendChild(d); shown.push({ it: it, el: d });
+            });
+        });
+        if (!any) { var e = document.createElement('div'); e.className = 'combo-empty'; e.textContent = 'Никого не найдено'; list.appendChild(e); }
+    }
+    function open() { render(); list.hidden = false; inp.setAttribute('aria-expanded', 'true'); }
+    function close() { list.hidden = true; inp.setAttribute('aria-expanded', 'false'); active = -1; }
+    function setActive(i) {
+        if (!shown.length) return;
+        if (active >= 0) shown[active].el.classList.remove('active');
+        active = (i + shown.length) % shown.length;
+        var el = shown[active].el; el.classList.add('active'); el.scrollIntoView({ block: 'nearest' });
+    }
+    function choose(it) {
+        chosen = it; sel.value = it.id; inp.value = it.name; inp.setCustomValidity(''); close();
+    }
+    function check() { inp.setCustomValidity(chosen && inp.value === chosen.name ? '' : 'Выберите сотрудника из списка'); }
+    check();
+
+    inp.addEventListener('focus', function () { inp.select(); open(); });
+    inp.addEventListener('input', function () { chosen = null; sel.value = ''; check(); open(); if (shown.length) setActive(0); });
+    inp.addEventListener('keydown', function (ev) {
+        if (ev.key === 'ArrowDown') { ev.preventDefault(); if (list.hidden) open(); setActive(active + 1); }
+        else if (ev.key === 'ArrowUp') { ev.preventDefault(); if (list.hidden) open(); setActive(active - 1); }
+        else if (ev.key === 'Enter') { if (!list.hidden && active >= 0) { ev.preventDefault(); choose(shown[active].it); } else if (!list.hidden && shown.length === 1) { ev.preventDefault(); choose(shown[0].it); } }
+        else if (ev.key === 'Escape') { close(); }
+        else if (ev.key === 'Tab') { if (!list.hidden && active >= 0) choose(shown[active].it); else close(); }
+    });
+    list.addEventListener('mousedown', function (ev) {          // mousedown, чтобы поле не потеряло фокус раньше выбора
+        var d = ev.target.closest('.combo-item'); if (!d) { ev.preventDefault(); return; }
+        ev.preventDefault(); choose(shown[+d.dataset.idx].it);
+    });
+    list.addEventListener('mousemove', function (ev) {
+        var d = ev.target.closest('.combo-item'); if (!d) return;
+        var i = +d.dataset.idx; if (i !== active) { if (active >= 0) shown[active].el.classList.remove('active'); active = i; d.classList.add('active'); }
+    });
+    list.addEventListener('click', function (ev) { ev.preventDefault(); });  // внутри <label>: не отдавать клик полю
+    document.addEventListener('mousedown', function (ev) { if (!box.contains(ev.target)) close(); });
+    inp.addEventListener('blur', function () { setTimeout(function () { if (document.activeElement !== inp) close(); }, 120); });
+    if (sel.form) sel.form.addEventListener('submit', function (ev) { check(); if (!sel.value) { ev.preventDefault(); inp.reportValidity(); } });
 })();
 </script>
 {% endblock %}
