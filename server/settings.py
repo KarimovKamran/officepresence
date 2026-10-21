@@ -167,7 +167,7 @@ class Settings:
     admin_username: str
     admin_password_hash: str
 
-    # Web accounts. Each: {"username": str, "password_hash": str, "role": "admin" | "assistant",
+    # Web accounts. Each: {"username": str, "password_hash": str, "role": "admin" | "assistant" | "hr",
     # "offices": None | tuple[str, ...]}.
     # "admin" sees everything (dashboard, every report, attendance pages); "assistant" only
     # gets the attendance pages (employees, calendar, holidays, attendance report) and can
@@ -227,7 +227,7 @@ def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
     )
 
 
-_VALID_ROLES = ("admin", "assistant")
+_VALID_ROLES = ("admin", "assistant", "hr")
 
 
 def _load_users(raw: dict, legacy_admin_hash: str, office_names: list[str]) -> tuple:
@@ -253,7 +253,7 @@ def _load_users(raw: dict, legacy_admin_hash: str, office_names: list[str]) -> t
         seen.add(username.lower())
 
         offices = entry.get("offices")
-        if offices is None or offices == "*" or role == "admin":
+        if offices is None or offices == "*" or role in ("admin", "hr"):
             scope = None
         else:
             if isinstance(offices, str):

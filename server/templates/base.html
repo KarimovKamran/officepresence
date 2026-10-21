@@ -23,10 +23,15 @@
             <a href="{{ url_for('dashboard') }}" class="{{ 'active' if request.endpoint == 'dashboard' else '' }}">{{ _('Дашборд') }}</a>
             <a href="{{ url_for('reports_page') }}" class="{{ 'active' if request.endpoint in ('reports_page', 'generate_report_route') else '' }}">{{ _('Отчёты') }}</a>
             {% endif %}
+            {% if session.get('role') != 'hr' %}
             <a href="{{ url_for('attendance_page') }}" class="{{ 'active' if request.endpoint in ('attendance_page', 'attendance_generate') else '' }}">{{ _('Посещаемость') }}</a>
             <a href="{{ url_for('employees_page') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('employee') else '' }}">{{ _('Сотрудники') }}</a>
             <a href="{{ url_for('calendar_page') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('calendar') else '' }}">{{ _('Календарь') }}</a>
-            {% if session.get('role') == 'admin' or not session.get('offices') %}
+            {% endif %}
+            {% if session.get('role') in ('admin', 'hr') %}
+            <a href="{{ url_for('hr_page') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('hr_') else '' }}">{{ _('HR-календарь') }}</a>
+            {% endif %}
+            {% if session.get('role') == 'admin' or (session.get('role') != 'hr' and not session.get('offices')) %}
             <a href="{{ url_for('logs_page') }}" class="{{ 'active' if request.endpoint == 'logs_page' else '' }}">{{ _('Логи') }}</a>
             {% endif %}
         </nav>

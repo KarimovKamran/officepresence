@@ -5,6 +5,8 @@ The web dashboard: a small Flask app behind a login. Two kinds of accounts (conf
                /          "who's in the office right now" + today's hours so far
                /reports   generate any report for any period and download it immediately
                plus the assistant pages below
+  hr         ONLY the HR calendar (/hr, see server/hr_web.py): a year view that mirrors the HR
+             "Vacation Calendar" Excel sheet. Admin can open it too.
   assistant  ONLY the attendance pages (see server/attendance_web.py), optionally limited to
              one or more offices (config "offices"; none = all offices):
                /attendance  generate/download the weekly attendance report (nothing else)
@@ -98,6 +100,8 @@ def create_app(settings: Settings | None = None) -> Flask:
     store = AttendanceStore(settings.database_path)
 
     def _home_for(role: str) -> str:
+        if role == "hr":
+            return url_for("hr_page")
         return url_for("dashboard") if role == "admin" else url_for("attendance_page")
 
     def login_required(view):
@@ -147,6 +151,21 @@ def create_app(settings: Settings | None = None) -> Flask:
             abort(400, description="CSRF token missing or invalid. Reload the page and try again.")
         return None
 
+    # The "hr" role gets the HR calendar (/hr...) and nothing else: no attendance pages, no logs,
+    # no reports, no dashboard. Anything else is turned back to /hr (GET) or refused.
+    _HR_OPEN_ENDPOINTS = {"login", "login_submit", "logout", "set_language", "static"}
+
+    @app.before_request
+    def _hr_sandbox():
+        if session.get("role") != "hr":
+            return None
+        endpoint = request.endpoint or ""
+        if endpoint.startswith("hr_") or endpoint in _HR_OPEN_ENDPOINTS:
+            return None
+        if request.method == "GET":
+            return redirect(url_for("hr_page"))
+        abort(403)
+
     @app.get("/login")
     def login():
         return render_template("login.html")
@@ -170,7 +189,10 @@ def create_app(settings: Settings | None = None) -> Flask:
             # page for an assistant.
             if not (next_url.startswith("/") and not next_url.startswith("//") and "\\" not in next_url):
                 next_url = ""
-            if user["role"] != "admin" and next_url and not next_url.startswith(("/attendance", "/employees", "/calendar")):
+            allowed_next = ("/hr",) if user["role"] == "hr" else ("/attendance", "/employees", "/calendar", "/hr")
+            if user["role"] != "admin" and next_url and not next_url.startswith(allowed_next):
+                next_url = ""
+            if user["role"] == "assistant" and next_url.startswith("/hr"):
                 next_url = ""
             return redirect(next_url or _home_for(user["role"]))
         flash(t("Неверный логин или пароль."))
@@ -449,6 +471,10 @@ def create_app(settings: Settings | None = None) -> Flask:
         store=store,
         login_required=login_required,
     )
+
+    from server.hr_web import register_hr_routes  # noqa: E402
+
+    register_hr_routes(app, settings=settings, repository=repository, store=store)
 
     from server.status_api import register_status_api  # noqa: E402
 

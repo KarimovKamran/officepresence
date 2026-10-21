@@ -116,7 +116,7 @@
         <td>{{ loop.index }}</td>
         <td>{{ it.emp.dep }}</td>
         <td>{{ it.emp.job_title }}</td>
-        <td>{{ it.emp.full_name }}{% if not it.emp.active %} <span class="muted">{{ _('(скрыт)') }}</span>{% endif %}{% if it.emp.default_status == 'office' %} <span class="muted">{{ _('(без ПК)') }}</span>{% endif %}</td>
+        <td>{{ it.emp.full_name }}{% if not it.emp.active %} <span class="muted">{{ _('(скрыт)') }}</span>{% endif %}{% if it.emp.hr_only %} <span class="hr-badge">HR</span>{% endif %}{% if it.emp.default_status == 'office' %} <span class="muted">{{ _('(без ПК)') }}</span>{% endif %}</td>
         <td>{% if it.logins %}{{ it.logins|join(', ') }}{% else %}<span class="muted">{{ _('не привязан') }}</span>{% endif %}</td>
         <td><a href="{{ url_for('employee_edit', employee_id=it.emp.id) }}">{{ _('Изменить') }}</a></td>
     </tr>

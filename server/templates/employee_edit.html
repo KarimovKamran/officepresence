@@ -26,6 +26,9 @@
         </select>
     </label>
     <label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if emp.active else '' }}> {{ _('Показывать в отчёте и календаре') }}</label>
+    {% if can_hr_only %}
+    <label class="check"><input type="checkbox" name="hr_only" value="1" {{ 'checked' if emp.hr_only else '' }}> {{ _('Только для HR (виден лишь в HR-календаре: нет у ассистентов, в отчётах, публичном календаре и API)') }}</label>
+    {% endif %}
     <button type="submit">{{ _('Сохранить') }}</button>
 </form>
 

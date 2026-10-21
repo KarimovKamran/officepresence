@@ -107,7 +107,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Generate password hashes for the OfficePresence web app")
     parser.add_argument("--setup-assistants", action="store_true", help="create one assistant per office plus one for all offices")
     parser.add_argument("--user", help="username of an extra account to add to \"users\" (omit for the legacy admin)")
-    parser.add_argument("--role", choices=("assistant", "admin"), default="assistant", help="role of that account (default: assistant)")
+    parser.add_argument("--role", choices=("assistant", "admin", "hr"), default="assistant", help="role of that account: assistant, admin or hr = HR calendar only (default: assistant)")
     parser.add_argument("--offices", nargs="+", help="limit that assistant to these offices (default: all offices)")
     parser.add_argument("--api-token", metavar="NAME", help="generate a token for the read-only status API (name = who uses it)")
     parser.add_argument("--statuses", nargs="+", help="with --api-token: limit to these statuses (vacation sick trip remote)")

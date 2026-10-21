@@ -108,8 +108,12 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         sc = scope()
         return emp is not None and (sc is None or emp.office in sc)
 
+    def is_admin() -> bool:
+        return session.get("role") == "admin"
+
     def require_employee(employee_id: int):
-        emp = store.get_employee(employee_id)
+        # "HR only" people exist for the HR calendar; only the admin may open their card here.
+        emp = store.get_employee(employee_id, include_hr_only=is_admin())
         if not emp_ok(emp):
             abort(404)  # same answer as "no such person" — nothing leaks about other offices
         return emp
@@ -138,11 +142,11 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
     def current_user() -> str:
         return session.get("username", "?")
 
-    def sorted_employees(include_inactive: bool = False):
+    def sorted_employees(include_inactive: bool = False, include_hr_only: bool = False):
         order = {n: i for i, n in enumerate(office_names())}
         sc = scope()
         return sorted(
-            (e for e in store.list_employees(include_inactive=include_inactive) if sc is None or e.office in sc),
+            (e for e in store.list_employees(include_inactive=include_inactive, include_hr_only=include_hr_only) if sc is None or e.office in sc),
             key=lambda e: (order.get(e.office, len(order)), e.sort_order, e.id),
         )
 
@@ -233,8 +237,8 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
     @app.get("/employees")
     @login_required
     def employees_page():
-        employees = sorted_employees(include_inactive=True)
-        active = [e for e in employees if e.active]
+        employees = sorted_employees(include_inactive=True, include_hr_only=is_admin())
+        active = [e for e in employees if e.active and not e.hr_only]
         logins = store.logins_by_employee()
         unmapped = []
         for u, office in visible_unmapped():
@@ -360,6 +364,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
                     start_date=_parse_date(request.form.get("start_date")),
                     active=request.form.get("active") == "1",
                     sort_order=_int_or_none(request.form.get("sort_order")),
+                    hr_only=(request.form.get("hr_only") == "1") if is_admin() else None,
                 )
             except ValueError as exc:
                 flash(t(str(exc)))
@@ -372,6 +377,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         return render_template(
             "employee_edit.html", emp=emp, logins=logins, offices=allowed_offices(), deps=dep_choices(),
             can_delete=can_delete, data_counts=store.employee_data_counts(employee_id) if can_delete else None,
+            can_hr_only=is_admin(),
         )
 
     @app.post("/employees/<int:employee_id>/delete")

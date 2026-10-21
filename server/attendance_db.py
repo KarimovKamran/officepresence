@@ -33,6 +33,16 @@ from typing import Iterable, Optional
 _HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 KINDS = ("office", "remote", "vacation", "sick", "trip", "new")
 
+# HR-only statuses (the HR calendar, /hr). They live in att_absences next to KINDS, but every
+# reader that is not the HR calendar sees them as plain "vacation" (see get_absences) — so the
+# assistants' calendar, the reports, the public calendar and the API never get a new status.
+#   pv  – planned vacation        pvw – planned, slot awaiting approval
+#   sl  – study leave             ul  – unpaid leave
+HR_KINDS = ("pv", "pvw", "sl", "ul")
+# What the HR calendar can set, in palette order (V S RW BT are the shared statuses).
+HR_PALETTE = ("vacation", "pv", "pvw", "sl", "ul", "sick", "remote", "trip")
+HR_CODES = {"vacation": "V", "pv": "PV", "pvw": "PV", "sl": "SL", "ul": "UL", "sick": "S", "remote": "RW", "trip": "BT"}
+
 # Labels printed in the .xlsx (kept in English, exactly like the existing PDF report).
 REPORT_LABELS = {
     "office": "Office",
@@ -57,6 +67,19 @@ UI_LABELS = {
     "training": "Обучение",
 }
 
+# HR calendar labels (codes follow the Excel "Vacation Calendar" legend).
+HR_UI_LABELS = {
+    "vacation": "Отпуск",
+    "pv": "План отпуска",
+    "pvw": "План отпуска, ожидает согласования",
+    "sl": "Учебный отпуск",
+    "ul": "Отпуск за свой счёт",
+    "sick": "Больничный",
+    "remote": "Удалёнка",
+    "trip": "Командировка",
+    "holiday": "Праздничный день",
+}
+
 # Журнал изменений («Логи»): коды действий -> понятные подписи.
 AUDIT_LABELS = {
     "absence": "Отметка в календаре",
@@ -77,6 +100,8 @@ AUDIT_LABELS = {
     "login-ignore": "Логин скрыт",
     "seed": "Стартовый список",
     "attendance-report": "Отчёт посещаемости",
+    "hr-balance": "Остаток отпуска (HR)",
+    "hr-import": "Импорт из Excel (HR)",
 }
 
 # Counted as "attended" in the % columns. Matches the existing PDF report, where vacation,
@@ -106,6 +131,7 @@ class Employee:
     default_status: str  # "auto": from heartbeats; "office": people without a PC (drivers…) count as in the office on working days
     start_date: Optional[date]  # first working day; earlier days are excluded from the % columns
     active: bool
+    hr_only: bool = False  # visible only in the HR calendar: not in the assistants' pages, reports, public calendar or API
 
 
 @dataclass
@@ -202,6 +228,20 @@ class AttendanceStore:
                     id   INTEGER PRIMARY KEY AUTOINCREMENT,
                     text TEXT NOT NULL UNIQUE COLLATE NOCASE
                 );
+                -- HR calendar: remaining vacation days per person and year (typed in by HR, like the
+                -- "Days till year end" column of the Excel sheet) and small per-year settings.
+                CREATE TABLE IF NOT EXISTS att_hr_balance (
+                    employee_id INTEGER NOT NULL REFERENCES att_employees(id),
+                    year        INTEGER NOT NULL,
+                    days_left   INTEGER,
+                    updated_by  TEXT NOT NULL DEFAULT '',
+                    updated_at  TEXT NOT NULL,
+                    PRIMARY KEY (employee_id, year)
+                );
+                CREATE TABLE IF NOT EXISTS att_hr_meta (
+                    key   TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS att_audit (
                     id       INTEGER PRIMARY KEY AUTOINCREMENT,
                     at_utc   TEXT NOT NULL,
@@ -211,6 +251,12 @@ class AttendanceStore:
                 );
                 """
             )
+
+        # Older databases: add the hr_only flag.
+        with self._connect() as conn:
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(att_employees)")}
+            if "hr_only" not in cols:
+                conn.execute("ALTER TABLE att_employees ADD COLUMN hr_only INTEGER NOT NULL DEFAULT 0")
 
         # Makes "which logins are new?" cheap on a large heartbeat log. The table is created
         # by the listener/PresenceRepository; if it doesn't exist yet there is nothing to index.
@@ -316,20 +362,30 @@ class AttendanceStore:
             default_status=row["default_status"] if row["default_status"] in DEFAULT_STATUS_VALUES else "auto",
             start_date=date.fromisoformat(row["start_date"]) if row["start_date"] else None,
             active=bool(row["active"]),
+            hr_only=bool(row["hr_only"]) if "hr_only" in row.keys() else False,
         )
 
-    def list_employees(self, include_inactive: bool = False) -> list[Employee]:
-        sql = "SELECT * FROM att_employees"
+    def list_employees(self, include_inactive: bool = False, include_hr_only: bool = False) -> list[Employee]:
+        """People of the assistants' world. HR-only people are left out unless asked for (only the
+        HR calendar and the admin's employee list ask), so reports, the API and the public
+        calendar never see them."""
+        where = []
         if not include_inactive:
-            sql += " WHERE active = 1"
+            where.append("active = 1")
+        if not include_hr_only:
+            where.append("hr_only = 0")
+        sql = "SELECT * FROM att_employees" + (" WHERE " + " AND ".join(where) if where else "")
         with self._connect() as conn:
             rows = conn.execute(sql).fetchall()
         return [self._employee(r) for r in rows]
 
-    def get_employee(self, employee_id: int) -> Optional[Employee]:
+    def get_employee(self, employee_id: int, include_hr_only: bool = False) -> Optional[Employee]:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM att_employees WHERE id = ?", (employee_id,)).fetchone()
-        return self._employee(row) if row else None
+        emp = self._employee(row) if row else None
+        if emp is not None and emp.hr_only and not include_hr_only:
+            return None
+        return emp
 
     def add_employee(
         self,
@@ -339,6 +395,7 @@ class AttendanceStore:
         office: str = "",
         default_status: str = "auto",
         start_date: Optional[date] = None,
+        hr_only: bool = False,
     ) -> int:
         full_name = " ".join((full_name or "").split())
         if not full_name:
@@ -350,8 +407,8 @@ class AttendanceStore:
                 "SELECT COALESCE(MAX(sort_order), 0) + 1 FROM att_employees WHERE office = ?", (office,)
             ).fetchone()[0]
             cur = conn.execute(
-                "INSERT INTO att_employees (full_name, job_title, dep, office, sort_order, default_status, start_date, active) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+                "INSERT INTO att_employees (full_name, job_title, dep, office, sort_order, default_status, start_date, active, hr_only) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)",
                 (
                     full_name,
                     " ".join((job_title or "").split()),
@@ -360,6 +417,7 @@ class AttendanceStore:
                     nxt,
                     default_status,
                     start_date.isoformat() if start_date else None,
+                    1 if hr_only else 0,
                 ),
             )
             return int(cur.lastrowid)
@@ -376,6 +434,7 @@ class AttendanceStore:
         start_date: Optional[date],
         active: bool,
         sort_order: Optional[int] = None,
+        hr_only: Optional[bool] = None,
     ) -> None:
         full_name = " ".join((full_name or "").split())
         if not full_name:
@@ -393,7 +452,7 @@ class AttendanceStore:
                 ).fetchone()[0]
             conn.execute(
                 "UPDATE att_employees SET full_name=?, job_title=?, dep=?, office=?, sort_order=?, "
-                "default_status=?, start_date=?, active=? WHERE id=?",
+                "default_status=?, start_date=?, active=?, hr_only=COALESCE(?, hr_only) WHERE id=?",
                 (
                     full_name,
                     " ".join((job_title or "").split()),
@@ -403,6 +462,7 @@ class AttendanceStore:
                     default_status,
                     start_date.isoformat() if start_date else None,
                     1 if active else 0,
+                    None if hr_only is None else (1 if hr_only else 0),
                     employee_id,
                 ),
             )
@@ -480,6 +540,7 @@ class AttendanceStore:
                         (r["domain"], r["user_name"]),
                     )
             counts["logins"] = len(logins)
+            conn.execute("DELETE FROM att_hr_balance WHERE employee_id = ?", (employee_id,))
             conn.execute("DELETE FROM att_employees WHERE id = ?", (employee_id,))
         return counts
 
@@ -546,23 +607,33 @@ class AttendanceStore:
         return out
 
     # ------------------------------------------------------------------ absences
-    def get_absences(self, start: date, end: date) -> dict[tuple[int, date], str]:
-        """(employee_id, day) -> kind, for start <= day <= end (inclusive)."""
+    def get_absences(self, start: date, end: date, raw: bool = False) -> dict[tuple[int, date], str]:
+        """(employee_id, day) -> kind, for start <= day <= end (inclusive). HR-only kinds (pv, pvw,
+        sl, ul) are reported as "vacation" — only the HR calendar passes raw=True to see them."""
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT employee_id, day, kind FROM att_absences WHERE day >= ? AND day <= ?",
                 (start.isoformat(), end.isoformat()),
             ).fetchall()
-        return {(r["employee_id"], date.fromisoformat(r["day"])): r["kind"] for r in rows}
+        return {
+            (r["employee_id"], date.fromisoformat(r["day"])): ("vacation" if (r["kind"] in HR_KINDS and not raw) else r["kind"])
+            for r in rows
+        }
 
     def set_range(
-        self, employee_id: int, start: date, end: date, kind: Optional[str], username: str = ""
+        self, employee_id: int, start: date, end: date, kind: Optional[str], username: str = "",
+        *, hr: bool = False, skip_days: Optional[set] = None,
     ) -> int:
         """Marks every day start..end (inclusive, weekends included — the report only prints
         Mon–Fri) as `kind`, or clears the marks when kind is None. Returns the number of days
         touched. Past, present and far-future dates are all allowed (vacations are entered
-        months ahead)."""
-        if kind is not None and kind not in KINDS:
+        months ahead).
+
+        hr=False (the assistants' calendar): only KINDS; an assistant's "vacation" never overwrites a
+        day HR has marked pv/pvw/sl/ul (they already look like vacation to the assistant).
+        hr=True (the HR calendar): HR_PALETTE kinds; "clear" removes only the statuses HR can see
+        (an assistant's "office"/"new" marks stay)."""
+        if kind is not None and kind not in (HR_PALETTE if hr else KINDS):
             raise ValueError("Неизвестный тип отметки.")
         if end < start:
             start, end = end, start
@@ -576,9 +647,24 @@ class AttendanceStore:
                 raise ValueError("Сотрудник не найден.")
             for i in range(days):
                 day = (start + timedelta(days=i)).isoformat()
+                if skip_days and (start + timedelta(days=i)) in skip_days:
+                    continue
                 if kind is None:
-                    conn.execute("DELETE FROM att_absences WHERE employee_id = ? AND day = ?", (employee_id, day))
+                    if hr:
+                        conn.execute(
+                            "DELETE FROM att_absences WHERE employee_id = ? AND day = ? AND kind IN (%s)"
+                            % ",".join("?" * len(HR_PALETTE)),
+                            (employee_id, day, *HR_PALETTE),
+                        )
+                    else:
+                        conn.execute("DELETE FROM att_absences WHERE employee_id = ? AND day = ?", (employee_id, day))
                 else:
+                    if kind == "vacation" and not hr:
+                        cur = conn.execute(
+                            "SELECT kind FROM att_absences WHERE employee_id = ? AND day = ?", (employee_id, day)
+                        ).fetchone()
+                        if cur is not None and cur["kind"] in HR_KINDS:
+                            continue
                     conn.execute(
                         "INSERT OR REPLACE INTO att_absences (employee_id, day, kind, updated_by, updated_at) "
                         "VALUES (?, ?, ?, ?, ?)",
@@ -784,6 +870,65 @@ class AttendanceStore:
             )
         return days
 
+    # ------------------------------------------------------------------ HR calendar
+    def hr_get_balances(self, year: int) -> dict[int, Optional[int]]:
+        """employee_id -> "days till year end" typed in by HR for `year` (None = left empty)."""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT employee_id, days_left FROM att_hr_balance WHERE year = ?", (int(year),)).fetchall()
+        return {r["employee_id"]: r["days_left"] for r in rows}
+
+    def hr_set_balance(self, employee_id: int, year: int, days_left: Optional[int], username: str = "") -> None:
+        if days_left is not None and not (-366 <= int(days_left) <= 366):
+            raise ValueError("Некорректное количество дней.")
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            emp = conn.execute("SELECT full_name FROM att_employees WHERE id = ?", (employee_id,)).fetchone()
+            if emp is None:
+                raise ValueError("Сотрудник не найден.")
+            if days_left is None:
+                conn.execute("DELETE FROM att_hr_balance WHERE employee_id = ? AND year = ?", (employee_id, int(year)))
+            else:
+                conn.execute(
+                    "INSERT OR REPLACE INTO att_hr_balance (employee_id, year, days_left, updated_by, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (employee_id, int(year), int(days_left), username, now),
+                )
+            conn.execute(
+                "INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, ?, ?)",
+                (now, username or "?", "hr-balance", f"{emp['full_name']}: {int(year)} -> {'' if days_left is None else int(days_left)}"),
+            )
+
+    def hr_get_meta(self, key: str, default: str = "") -> str:
+        with self._connect() as conn:
+            row = conn.execute("SELECT value FROM att_hr_meta WHERE key = ?", (key,)).fetchone()
+        return row["value"] if row else default
+
+    def hr_set_meta(self, key: str, value: str) -> None:
+        with self._connect() as conn:
+            if value:
+                conn.execute("INSERT OR REPLACE INTO att_hr_meta (key, value) VALUES (?, ?)", (key, value))
+            else:
+                conn.execute("DELETE FROM att_hr_meta WHERE key = ?", (key,))
+
+    def hr_bulk_set(self, entries: Iterable[tuple[int, date, str]], username: str = "", note: str = "") -> int:
+        """Writes many (employee_id, day, kind) marks in one transaction (the Excel import). One audit line."""
+        now = datetime.now(timezone.utc).isoformat()
+        n = 0
+        with self._connect() as conn:
+            for emp_id, day, kind in entries:
+                if kind not in HR_PALETTE:
+                    raise ValueError("Неизвестный тип отметки.")
+                conn.execute(
+                    "INSERT OR REPLACE INTO att_absences (employee_id, day, kind, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)",
+                    (emp_id, day.isoformat(), kind, username, now),
+                )
+                n += 1
+            conn.execute(
+                "INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, ?, ?)",
+                (now, username or "?", "hr-import", f"{note}: {n}"),
+            )
+        return n
+
     # ------------------------------------------------------------------ vacation periods (for the API)
     def vacation_periods(self) -> list[tuple[int, date, date, int]]:
         """Every vacation as (employee_id, first_day, last_day, marked_days): consecutive marked
@@ -791,7 +936,8 @@ class AttendanceStore:
         Mon-Fri and again the next Mon-Fri is one vacation)."""
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT employee_id, day FROM att_absences WHERE kind = 'vacation' ORDER BY employee_id, day"
+                "SELECT a.employee_id, a.day FROM att_absences a JOIN att_employees e ON e.id = a.employee_id "
+                "WHERE a.kind IN ('vacation', 'pv', 'pvw', 'sl', 'ul') AND e.hr_only = 0 ORDER BY a.employee_id, a.day"
             ).fetchall()
         out: list[tuple[int, date, date, int]] = []
         cur_emp, first, last, count = None, None, None, 0
