@@ -34,6 +34,7 @@ from flask import (
 
 from server import attendance_report
 from server.attendance_db import (
+    AUDIT_LABELS,
     KINDS,
     UI_LABELS,
     AttendanceStore,
@@ -420,6 +421,45 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             flash("Логин отвязан.")
         return redirect(url_for("employee_edit", employee_id=employee_id))
 
+    # ------------------------------------------------------------------ logs
+    @app.get("/logs")
+    @login_required
+    def logs_page():
+        # Журнал содержит действия по всем офисам, поэтому — только admin и ассистентам без ограничения по офисам.
+        if scope() is not None:
+            abort(403)
+        a = request.args
+        day_from, day_to = _parse_date(a.get("from")), _parse_date(a.get("to"))
+        since = datetime.combine(day_from, datetime.min.time(), tzinfo=tz) if day_from else None
+        until = datetime.combine(day_to + timedelta(days=1), datetime.min.time(), tzinfo=tz) if day_to else None
+        per_page = 50
+        page = max(1, _int_or_none(a.get("page")) or 1)
+        username, action, text = a.get("user", ""), a.get("action", ""), a.get("q", "")
+        rows, total = store.audit_query(
+            username=username, action=action, text=text, since_utc=since, until_utc=until,
+            limit=per_page, offset=(page - 1) * per_page,
+        )
+        pages = max(1, -(-total // per_page))
+        if page > pages:
+            page = pages
+            rows, total = store.audit_query(
+                username=username, action=action, text=text, since_utc=since, until_utc=until,
+                limit=per_page, offset=(page - 1) * per_page,
+            )
+        params = {k: v for k, v in (("user", username), ("action", action), ("q", text),
+                                    ("from", day_from.isoformat() if day_from else ""),
+                                    ("to", day_to.isoformat() if day_to else "")) if v}
+        return render_template(
+            "logs.html",
+            rows=[{**r, "when": r["at_utc"].astimezone(tz).strftime("%d.%m.%Y %H:%M:%S")} for r in rows],
+            total=total, page=page, pages=pages, per_page=per_page, settings_tz=settings.timezone,
+            users=store.audit_users(),
+            actions=[(c, AUDIT_LABELS.get(c, c)) for c in store.audit_actions()],
+            f_user=username, f_action=action, f_q=text,
+            f_from=day_from.isoformat() if day_from else "", f_to=day_to.isoformat() if day_to else "",
+            params=params,
+        )
+
     # ------------------------------------------------------------------ calendar
     @app.get("/calendar")
     @login_required
@@ -461,9 +501,6 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             if office in holiday_offices:
                 holidays.setdefault(office, {})[d.isoformat()] = name
 
-        audit_rows = store.recent_audit(60)
-        if scope() is not None:  # an office-limited assistant only sees their own changes
-            audit_rows = [a for a in audit_rows if a["username"] == current_user()]
         cal_data = {
             "first": first_day.isoformat(),
             "last": last_day.isoformat(),
@@ -500,7 +537,6 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             reasons=cal_data["reasons"],
             all_employees=sorted_employees(),
             employee_groups=employee_groups(sorted_employees()),
-            audit=[{**a, "when": a["at_utc"].astimezone(tz).strftime("%d.%m %H:%M")} for a in audit_rows[:15]],
             default_range_start=today.isoformat(),
         )
 

@@ -150,18 +150,6 @@
     <button type="submit">Применить</button>
 </form>
 
-<h2>Последние изменения</h2>
-{% if audit %}
-<table class="data-table">
-    <thead><tr><th>Когда</th><th>Кто</th><th>Что</th></tr></thead>
-    <tbody>
-    {% for a in audit %}<tr><td>{{ a.when }}</td><td>{{ a.username }}</td><td>{{ a.details or a.action }}</td></tr>{% endfor %}
-    </tbody>
-</table>
-{% else %}
-<p class="muted">Изменений пока не было.</p>
-{% endif %}
-
 <script>
 (function () {
     var D = JSON.parse(document.getElementById('cal-data').textContent);

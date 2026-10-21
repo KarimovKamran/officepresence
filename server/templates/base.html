@@ -25,6 +25,9 @@
             <a href="{{ url_for('attendance_page') }}" class="{{ 'active' if request.endpoint in ('attendance_page', 'attendance_generate') else '' }}">Посещаемость</a>
             <a href="{{ url_for('employees_page') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('employee') else '' }}">Сотрудники</a>
             <a href="{{ url_for('calendar_page') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('calendar') else '' }}">Календарь</a>
+            {% if session.get('role') == 'admin' or not session.get('offices') %}
+            <a href="{{ url_for('logs_page') }}" class="{{ 'active' if request.endpoint == 'logs_page' else '' }}">Логи</a>
+            {% endif %}
         </nav>
         <form method="post" action="{{ url_for('logout') }}" class="logout-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

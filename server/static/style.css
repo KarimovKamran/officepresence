@@ -346,3 +346,15 @@ table.cal td.training:not([class*="kind-"]) { background: #e6f6f3; }
 .danger-zone { max-width: 640px; border: 1px solid #b3261e; border-left-width: 3px; padding: 18px 22px; background: #fff; }
 .danger-zone p { margin: 0; }
 .stack-form button.btn-danger, button.btn-danger { background: #b3261e; border-color: #b3261e; align-self: flex-start; }
+
+/* страница «Логи» */
+.log-filter { margin: 18px 0 8px; }
+.log-reset { align-self: center; font-size: 11px; font-weight: 500; letter-spacing: 0.2em; text-transform: uppercase; color: var(--ink-dim); }
+.log-table td { font-size: 13px; }
+.log-table .nowrap { white-space: nowrap; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+.log-tag { display: inline-block; padding: 2px 8px; border: 1px solid var(--line); background: var(--surface); font-size: 10px; font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap; }
+.log-employee .log-tag, .log-tag.log-employee { border-color: #8e5fc7; }
+.log-tag.log-absence { border-color: var(--accent-dim); }
+.log-tag.log-login { border-color: #2f9e8f; }
+.log-tag.log-holiday { border-color: #e0a800; }
+.pager { display: flex; justify-content: space-between; align-items: center; margin: 22px 0 0; font-size: 11px; font-weight: 500; letter-spacing: 0.2em; text-transform: uppercase; }

@@ -57,6 +57,28 @@ UI_LABELS = {
     "training": "Обучение",
 }
 
+# Журнал изменений («Логи»): коды действий -> понятные подписи.
+AUDIT_LABELS = {
+    "absence": "Отметка в календаре",
+    "absence-clear": "Отметка снята",
+    "late": "Late arrival",
+    "late-clear": "Late arrival снят",
+    "training": "Обучение",
+    "training-clear": "Обучение снято",
+    "holiday": "Праздник офиса",
+    "holiday-clear": "Праздник снят",
+    "late-reason-add": "Причина опоздания добавлена",
+    "late-reason-delete": "Причина опоздания удалена",
+    "employee-add": "Сотрудник добавлен",
+    "employee-edit": "Сотрудник изменён",
+    "employee-delete": "Сотрудник удалён",
+    "login-link": "Логин привязан",
+    "login-unlink": "Логин отвязан",
+    "login-ignore": "Логин скрыт",
+    "seed": "Стартовый список",
+    "attendance-report": "Отчёт посещаемости",
+}
+
 # Counted as "attended" in the % columns. Matches the existing PDF report, where vacation,
 # sick leave, business trips and "New" do not lower a person's percentage — only Remote
 # (and a past working day with no information at all) does.
@@ -222,6 +244,64 @@ class AttendanceStore:
             }
             for r in rows
         ]
+
+    def audit_users(self) -> list[str]:
+        with self._connect() as conn:
+            return [r[0] for r in conn.execute("SELECT DISTINCT username FROM att_audit ORDER BY username COLLATE NOCASE")]
+
+    def audit_actions(self) -> list[str]:
+        with self._connect() as conn:
+            return [r[0] for r in conn.execute("SELECT DISTINCT action FROM att_audit ORDER BY action")]
+
+    def audit_query(
+        self,
+        *,
+        username: str = "",
+        action: str = "",
+        text: str = "",
+        since_utc: Optional[datetime] = None,
+        until_utc: Optional[datetime] = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[dict], int]:
+        """Журнал изменений с фильтрами, новые сверху. Возвращает (строки страницы, всего найдено).
+        Поиск по тексту без учёта регистра и для кириллицы (SQLite LIKE это умеет только для ASCII)."""
+        where, args = [], []
+        if username:
+            where.append("username = ?"); args.append(username)
+        if action:
+            where.append("action = ?"); args.append(action)
+        if since_utc is not None:
+            where.append("at_utc >= ?"); args.append(since_utc.astimezone(timezone.utc).isoformat())
+        if until_utc is not None:
+            where.append("at_utc < ?"); args.append(until_utc.astimezone(timezone.utc).isoformat())
+        needle = " ".join((text or "").split()).casefold()
+        if needle:
+            esc = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            where.append("(pyfold(details) LIKE ? ESCAPE '\\' OR pyfold(username) LIKE ? ESCAPE '\\' OR pyfold(action) LIKE ? ESCAPE '\\')")
+            args += [f"%{esc}%"] * 3
+        clause = (" WHERE " + " AND ".join(where)) if where else ""
+        with self._connect() as conn:
+            conn.create_function("pyfold", 1, lambda v: (v or "").casefold(), deterministic=True)
+            total = int(conn.execute("SELECT COUNT(*) FROM att_audit" + clause, args).fetchone()[0])
+            rows = conn.execute(
+                "SELECT id, at_utc, username, action, details FROM att_audit" + clause + " ORDER BY id DESC LIMIT ? OFFSET ?",
+                args + [max(1, int(limit)), max(0, int(offset))],
+            ).fetchall()
+        return (
+            [
+                {
+                    "id": r["id"],
+                    "at_utc": datetime.fromisoformat(r["at_utc"]),
+                    "username": r["username"],
+                    "action": r["action"],
+                    "label": AUDIT_LABELS.get(r["action"], r["action"]),
+                    "details": r["details"],
+                }
+                for r in rows
+            ],
+            total,
+        )
 
     # ------------------------------------------------------------------ employees
     @staticmethod
