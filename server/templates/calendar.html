@@ -666,4 +666,5 @@
     if (sel.form) sel.form.addEventListener('submit', function (ev) { check(); if (!sel.value) { ev.preventDefault(); inp.reportValidity(); } });
 })();
 </script>
+<script src="{{ url_for('static', filename='rowhl.js') }}"></script>
 {% endblock %}
