@@ -82,10 +82,11 @@
         for (var a = 0; a < N; a++) h.push(cell(null, o, a));
         h.push('<td class="pad"></td></tr>');
     });
-    var cur = null;
+    var cur = null, curDep = null;
     D.employees.forEach(function (e) {
-        if (e.office !== cur) { cur = e.office; h.push('<tr class="office-row" data-office="' + esc(cur) + '"><td colspan="' + (N + 2) + '"><span class="office-label">' + esc(cur) + '</span></td></tr>'); }
-        h.push('<tr data-office="' + esc(e.office) + '" data-name="' + esc(e.name.toLowerCase().replace(/ё/g, 'е')) + '"><td class="name-col">' + esc(e.name) + '</td>');
+        if (e.office !== cur) { cur = e.office; curDep = null; h.push('<tr class="office-row" data-office="' + esc(cur) + '"><td colspan="' + (N + 2) + '"><span class="office-label">' + esc(cur) + '</span></td></tr>'); }
+        if (e.dep !== curDep) { curDep = e.dep; h.push('<tr class="dep-row" data-office="' + esc(cur) + '" data-dep="' + esc(curDep) + '"><td colspan="' + (N + 2) + '"><span class="dep-label">' + esc(curDep || T('без отдела')) + '</span></td></tr>'); }
+        h.push('<tr data-office="' + esc(e.office) + '" data-dep="' + esc(e.dep) + '" data-name="' + esc(e.name.toLowerCase().replace(/ё/g, 'е')) + '"><td class="name-col">' + esc(e.name) + '</td>');
         for (var b = 0; b < N; b++) h.push(cell(String(e.id), e.office, b));
         h.push('<td class="pad"></td></tr>');
     });
@@ -117,11 +118,12 @@
     // name search: any word order, "ё" = "е", part of a word is enough; keeps the text over the 5-minute reload
     var search = document.getElementById('pc-search');
     function applySearch() {
-        var words = search.value.trim().toLowerCase().replace(/ё/g, 'е').split(/\s+/).filter(Boolean), shown = {};
+        var words = search.value.trim().toLowerCase().replace(/ё/g, 'е').split(/\s+/).filter(Boolean), shown = {}, shownDep = {};
         table.querySelectorAll('tbody tr[data-name]').forEach(function (tr) {
             var ok = words.every(function (w) { return tr.dataset.name.indexOf(w) >= 0; });
-            tr.hidden = !ok; if (ok) shown[tr.dataset.office] = 1;
+            tr.hidden = !ok; if (ok) { shown[tr.dataset.office] = 1; shownDep[tr.dataset.office + '\u0001' + tr.dataset.dep] = 1; }
         });
+        table.querySelectorAll('tbody tr.dep-row').forEach(function (tr) { tr.hidden = words.length > 0 && !shownDep[tr.dataset.office + '\u0001' + tr.dataset.dep]; });
         table.querySelectorAll('tbody tr.office-row').forEach(function (tr) { tr.hidden = words.length > 0 && !shown[tr.dataset.office]; });
         var u = new URL(window.location.href);
         if (search.value.trim()) u.searchParams.set('q', search.value.trim()); else u.searchParams.delete('q');

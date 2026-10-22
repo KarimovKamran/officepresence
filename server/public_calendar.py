@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 from flask import abort, make_response, render_template, request
 
 from server.attendance_db import UI_LABELS
+from server.departments import sort_by_department
 from server.i18n import current_lang, t
 
 _SHORT = {"office": "О", "remote": "У", "vacation": "Отп", "sick": "Б", "trip": "К", "new": "Н", "absent": "Отс"}
@@ -58,10 +59,10 @@ def register_public_calendar(app, *, settings, repository, store) -> None:
         shown = [office_filter] if office_filter else offices
 
         order = {n: i for i, n in enumerate(names)}
-        people = sorted(
+        people = sort_by_department(sorted(   # внутри офиса — по отделам: Legal, Corp, Admin, прочие, без отдела
             (e for e in store.list_employees() if e.office in shown),
             key=lambda e: (order.get(e.office, len(order)), e.sort_order, e.id),
-        )
+        ))
         ids = {e.id for e in people}
         marks: dict[str, dict[str, str]] = {}
         for (emp_id, d), kind in store.get_absences(first, last).items():
@@ -84,7 +85,7 @@ def register_public_calendar(app, *, settings, repository, store) -> None:
 
         data = {
             "first": first.isoformat(), "last": last.isoformat(), "today": today.isoformat(),
-            "employees": [{"id": e.id, "name": e.full_name, "office": e.office} for e in people],
+            "employees": [{"id": e.id, "name": e.full_name, "office": e.office, "dep": (e.dep or "").strip()} for e in people],
             "holidayOffices": shown, "marks": marks, "late": late, "training": training, "holidays": holidays,
             "labels": labels, "short": _SHORT_EN if current_lang() == "en" else _SHORT,
         }

@@ -1,0 +1,24 @@
+"""Порядок сотрудников по отделам внутри офиса — общий для календаря ассистентов и публичного календаря."""
+from __future__ import annotations
+
+# Legal, потом Corp, потом Admin; остальные отделы по алфавиту; без отдела — в конце.
+DISPLAY_ORDER = ("Legal", "Corp", "Admin")
+
+
+def sort_by_department(employees):
+    """Внутри каждого офиса — по отделам. Порядок офисов (по первому появлению) и людей внутри отдела
+    сохраняется (сортировка устойчивая)."""
+    rank = {d.lower(): i for i, d in enumerate(DISPLAY_ORDER)}
+    office_pos: dict[str, int] = {}
+    for e in employees:
+        office_pos.setdefault(e.office, len(office_pos))
+
+    def key(e):
+        dep = (e.dep or "").strip()
+        if not dep:
+            return (office_pos[e.office], 2, 0, "")
+        if dep.lower() in rank:
+            return (office_pos[e.office], 0, rank[dep.lower()], "")
+        return (office_pos[e.office], 1, 0, dep.lower())
+
+    return sorted(employees, key=key)

@@ -36,6 +36,7 @@ from flask import (
 from server import allin, attendance_report, daily_summary
 from server.hr_summary import make_docx
 from server.i18n import current_lang, t
+from server.departments import sort_by_department
 from server.attendance_db import (
     AUDIT_LABELS,
     KINDS,
@@ -47,7 +48,6 @@ from server.attendance_db import (
 # attendance_2026-10-05.xlsx (all offices) or attendance_2026-10-05_moskva.xlsx (limited)
 _SAFE_ATTENDANCE_FILENAME = re.compile(r"^attendance_\d{4}-\d{2}-\d{2}(_[a-z0-9-]+)?\.xlsx$")
 _DEFAULT_DEPS = ("Legal", "Admin", "Corp")
-_DEP_DISPLAY_ORDER = ("Legal", "Corp", "Admin")   # порядок отделов в календаре ассистентов
 _UNMAPPED_LOOKBACK_DAYS = 14
 _MONTHS_RU = [
     "январь", "февраль", "март", "апрель", "май", "июнь",
@@ -153,23 +153,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             key=lambda e: (order.get(e.office, len(order)), e.sort_order, e.id),
         )
 
-    def by_department(employees):
-        """Внутри каждого офиса — по отделам: Legal, Corp, Admin, прочие (по названию), без отдела в конце.
-        Порядок офисов и людей внутри отдела сохраняется (сортировка устойчивая)."""
-        rank = {d.lower(): i for i, d in enumerate(_DEP_DISPLAY_ORDER)}
-        office_pos: dict[str, int] = {}
-        for e in employees:
-            office_pos.setdefault(e.office, len(office_pos))
-
-        def key(e):
-            dep = (e.dep or "").strip()
-            if not dep:
-                return (office_pos[e.office], 2, 0, "")
-            if dep.lower() in rank:
-                return (office_pos[e.office], 0, rank[dep.lower()], "")
-            return (office_pos[e.office], 1, 0, dep.lower())
-
-        return sorted(employees, key=key)
+    by_department = sort_by_department
 
     def employee_groups(employees):
         """[(office, dep, [Employee…])…] — для выпадающего списка: город, внутри него отдел.
