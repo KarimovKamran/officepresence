@@ -273,9 +273,10 @@
             for (var i3 = 0; i3 < N; i3++) h.push(cellHtml(tmp, i3));
             h.push('<td class="pad"></td></tr>');
         });
-        var cur = null;
+        var cur = null, curDep = null;
         D.employees.forEach(function (e) {
-            if (e.office !== cur) { cur = e.office; h.push('<tr class="office-row"><td colspan="' + (N + 1) + '"><span class="office-label">' + esc(cur) + '</span></td></tr>'); }
+            if (e.office !== cur) { cur = e.office; curDep = null; h.push('<tr class="office-row"><td colspan="' + (N + 1) + '"><span class="office-label">' + esc(cur) + '</span></td></tr>'); }
+            if (e.dep !== curDep) { curDep = e.dep; h.push('<tr class="dep-row"><td colspan="' + (N + 1) + '"><span class="dep-label">' + esc(curDep || T('без отдела')) + '</span></td></tr>'); }
             tmp.className = ''; tmp.dataset.emp = e.id; tmp.dataset.office = e.office;
             h.push('<tr data-emp="' + e.id + '" data-office="' + esc(e.office) + '"><td class="name-col" title="' + esc(e.job) + '">' + esc(e.name) + '</td>');
             for (var i4 = 0; i4 < N; i4++) h.push(cellHtml(tmp, i4));

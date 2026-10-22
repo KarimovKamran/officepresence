@@ -47,6 +47,7 @@ from server.attendance_db import (
 # attendance_2026-10-05.xlsx (all offices) or attendance_2026-10-05_moskva.xlsx (limited)
 _SAFE_ATTENDANCE_FILENAME = re.compile(r"^attendance_\d{4}-\d{2}-\d{2}(_[a-z0-9-]+)?\.xlsx$")
 _DEFAULT_DEPS = ("Legal", "Admin", "Corp")
+_DEP_DISPLAY_ORDER = ("Legal", "Corp", "Admin")   # порядок отделов в календаре ассистентов
 _UNMAPPED_LOOKBACK_DAYS = 14
 _MONTHS_RU = [
     "январь", "февраль", "март", "апрель", "май", "июнь",
@@ -151,6 +152,24 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             (e for e in store.list_employees(include_inactive=include_inactive, include_hr_only=include_hr_only) if sc is None or e.office in sc),
             key=lambda e: (order.get(e.office, len(order)), e.sort_order, e.id),
         )
+
+    def by_department(employees):
+        """Внутри каждого офиса — по отделам: Legal, Corp, Admin, прочие (по названию), без отдела в конце.
+        Порядок офисов и людей внутри отдела сохраняется (сортировка устойчивая)."""
+        rank = {d.lower(): i for i, d in enumerate(_DEP_DISPLAY_ORDER)}
+        office_pos: dict[str, int] = {}
+        for e in employees:
+            office_pos.setdefault(e.office, len(office_pos))
+
+        def key(e):
+            dep = (e.dep or "").strip()
+            if not dep:
+                return (office_pos[e.office], 2, 0, "")
+            if dep.lower() in rank:
+                return (office_pos[e.office], 0, rank[dep.lower()], "")
+            return (office_pos[e.office], 1, 0, dep.lower())
+
+        return sorted(employees, key=key)
 
     def employee_groups(employees):
         """[(office, dep, [Employee…])…] — для выпадающего списка: город, внутри него отдел.
@@ -496,7 +515,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         office_filter = request.args.get("office", "")
         if office_filter not in mine:
             office_filter = ""
-        employees = [e for e in sorted_employees() if not office_filter or e.office == office_filter]
+        employees = by_department([e for e in sorted_employees() if not office_filter or e.office == office_filter])
         ids = {e.id for e in employees}
         marks: dict[str, dict[str, str]] = {}
         for (emp_id, d), kind in store.get_absences(first_day, last_day).items():
@@ -521,7 +540,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             "last": last_day.isoformat(),
             "anchor": anchor.isoformat(),
             "today": today.isoformat(),
-            "employees": [{"id": e.id, "name": e.full_name, "office": e.office, "job": e.job_title} for e in employees],
+            "employees": [{"id": e.id, "name": e.full_name, "office": e.office, "job": e.job_title, "dep": (e.dep or "").strip()} for e in employees],
             "holidayOffices": holiday_offices,
             "marks": marks,
             "late": late,
@@ -552,7 +571,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             office_filter=office_filter,
             reasons=cal_data["reasons"],
             all_employees=sorted_employees(),
-            employee_groups=employee_groups(sorted_employees()),
+            employee_groups=employee_groups(by_department(sorted_employees())),
             default_range_start=today.isoformat(),
         )
 
