@@ -7,6 +7,7 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from datetime import time
 from typing import Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -189,6 +190,13 @@ class Settings:
     # Options of the "Сводка дня (Word)" button of the assistants' calendar (server/daily_summary.py);
     # all optional, see _load_daily_summary.
     daily_summary: dict = None
+    # The working day: "workday_start" (HH:MM, default 08:30) is where the dashboard's business day begins
+    # (local time of each office; packets earlier than that belong to the previous business day), and the
+    # "Начало работы" report: "late_after" (HH:MM, default 11:00) — arrival later than this is a late
+    # arrival; "systematic_over" (default 10) — more late arrivals in a month than this are marked
+    # "Систематические опоздания". See _load_workday.
+    workday_start: time = time(8, 30)
+    work_start_report: dict = None
 
 
 def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
@@ -207,6 +215,7 @@ def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
     api_tokens = _load_api_tokens(raw, list(office_groups.keys()))
     public_calendar = _load_public_calendar(raw, list(office_groups.keys()))
     daily_summary = _load_daily_summary(raw)
+    workday_start, work_start_report = _load_workday(raw)
 
     return Settings(
         udp_port=int(raw.get("udp_port", 5140)),
@@ -229,6 +238,8 @@ def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
         api_tokens=api_tokens,
         public_calendar=public_calendar,
         daily_summary=daily_summary,
+        workday_start=workday_start,
+        work_start_report=work_start_report,
     )
 
 
@@ -376,3 +387,28 @@ def _load_daily_summary(raw: dict) -> dict:
     if out["planned_days_ahead"] < 1:
         raise RuntimeError("config.json: daily_summary.planned_days_ahead must be a positive number of days.")
     return out
+
+
+def _parse_hhmm(value, key: str) -> "time":
+    m = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*", str(value))
+    if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+        raise RuntimeError(f"config.json: {key} must be a time like \"08:30\" (got {value!r}).")
+    return time(int(m.group(1)), int(m.group(2)))
+
+
+def _load_workday(raw: dict) -> tuple:
+    """config.json: "workday_start": "08:30" and optional "work_start_report": {"late_after": "11:00",
+    "systematic_over": 10}."""
+    start = _parse_hhmm(raw.get("workday_start", "08:30"), "workday_start")
+    cfg = raw.get("work_start_report")
+    if cfg is None:
+        cfg = {}
+    if not isinstance(cfg, dict):
+        raise RuntimeError("config.json: \"work_start_report\" must be an object.")
+    out = {
+        "late_after": _parse_hhmm(cfg.get("late_after", "11:00"), "work_start_report.late_after"),
+        "systematic_over": int(cfg.get("systematic_over", 10)),
+    }
+    if out["systematic_over"] < 0:
+        raise RuntimeError("config.json: work_start_report.systematic_over must be 0 or more.")
+    return start, out

@@ -184,8 +184,8 @@ def group_events_by_user(
     """(domain, user, office) -> sorted heartbeat timestamps; plus hosts seen. Unlike
     group_events_by_user_day(), does not bucket by calendar date — for callers that
     already restrict `events` to exactly one logical period of their own (e.g. the
-    dashboard's "today" window, which starts at 04:00 local and so can span two calendar
-    dates for the couple of hours after midnight)."""
+    dashboard's "today" window, which starts at the configured workday_start (08:30) local and so
+    spans two calendar dates until the next morning)."""
     by_user: dict[UserKey, list[datetime]] = {}
     hosts_by_user: dict[UserKey, set[str]] = {}
 

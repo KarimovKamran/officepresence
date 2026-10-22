@@ -26,6 +26,24 @@
     <button type="submit">{{ _('Сформировать и скачать') }}</button>
 </form>
 
+<h2>{{ _('Начало работы') }}</h2>
+<p class="muted">{{ _('Матрица за месяц: сотрудник × дни, в ячейке — время первого пакета из офисной сети (местное время офиса). Приход позже {late} в рабочий день выделен; больше {n} опозданий за месяц — отметка «Систематические опоздания».', late=late_after, n=systematic_over) }}</p>
+<form method="post" action="{{ url_for('work_start_report_route') }}" class="report-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>
+        {{ _('Месяц') }}
+        <input type="month" name="month" value="{{ this_month }}" required>
+    </label>
+    <label>
+        {{ _('Офис') }}
+        <select name="office">
+            <option value="">{{ _('Все офисы') }}</option>
+            {% for o in offices %}<option value="{{ o }}">{{ o }}</option>{% endfor %}
+        </select>
+    </label>
+    <button type="submit">{{ _('Сформировать и скачать') }}</button>
+</form>
+
 <h2>{{ _('Ранее сформированные отчёты') }}</h2>
 {% if existing_reports %}
 <table class="data-table">

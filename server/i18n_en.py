@@ -119,7 +119,7 @@ EN = {
     "Никого не найдено": "No one found",
     "Выберите сотрудника из списка": "Choose an employee from the list",
     "Кто сейчас в офисе": "Who is in the office now",
-    "Время показано по местному времени офиса каждого компьютера (для удалённой работы — по времени домашнего офиса компьютера). Рабочий день начинается в 04:00 по этому местному времени. Онлайн = пакет пришёл за последние {n} мин. Обновлено в {at} (страница обновляется автоматически каждые 30 секунд).": "Times are shown in the local time of each computer's office (for remote work — the computer's home office time). The working day starts at 04:00 local time. Online = a packet arrived within the last {n} min. Updated at {at} (the page refreshes automatically every 30 seconds).",
+    "Время показано по местному времени офиса каждого компьютера (для удалённой работы — по времени домашнего офиса компьютера). Рабочий день начинается в {start} по этому местному времени. Онлайн = пакет пришёл за последние {n} мин. Обновлено в {at} (страница обновляется автоматически каждые 30 секунд).": "Times are shown in the local time of each computer's office (for remote work — the computer's home office time). The working day starts at {start} local time. Online = a packet arrived within the last {n} min. Updated at {at} (the page refreshes automatically every 30 seconds).",
     "Статус": "Status",
     "Пользователь": "User",
     "Компьютер": "Computer",
@@ -345,4 +345,9 @@ EN = {
     'Нет дней, подходящих под условие.': 'No days match the condition.',
     'отсутствует: {n}': 'absent: {n}',
     'все в офисе': 'everybody in',
+    'Начало работы': 'Work start',
+    'Некорректный месяц.': 'Invalid month.',
+    'Месяц': 'Month',
+    'Матрица за месяц: сотрудник × дни, в ячейке — время первого пакета из офисной сети (местное время офиса). Приход позже {late} в рабочий день выделен; больше {n} опозданий за месяц — отметка «Систематические опоздания».': 'Monthly matrix: employee × days; a cell is the time of the first packet from the office network (office local time). An arrival after {late} on a working day is highlighted; more than {n} late arrivals in a month get a “systematic lateness” mark (the mark text in the file is in Russian).',
+    'Отчёт «Начало работы»': '“Work start” report',
 }

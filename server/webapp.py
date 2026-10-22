@@ -23,6 +23,7 @@ it.
 from __future__ import annotations
 
 import functools
+import io
 import re
 import secrets
 import sys
@@ -53,18 +54,15 @@ from server.i18n import register_i18n, t
 
 _SAFE_REPORT_FILENAME = re.compile(r"^OfficePresence_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.xlsx$")
 
-# The dashboard's "today" is a business day starting at 04:00 local, not midnight — a
-# packet at 01:30 still belongs to the previous business day. Only affects the dashboard
-# (hours-so-far, first-packet time); the .xlsx reports use plain calendar days for
-# whatever period the admin picks on /reports.
-_BUSINESS_DAY_START_HOUR = 4
-
-
-def _business_day_start(now_local: datetime) -> datetime:
+# The dashboard's "today" is a business day starting at settings.workday_start (08:30 by default)
+# in each office's local time, not midnight — a packet at 07:00 still belongs to the previous
+# business day. Only affects the dashboard (hours-so-far, first-packet time); the .xlsx reports
+# use plain calendar days for whatever period the admin picks on /reports.
+def _business_day_start(now_local: datetime, start: time) -> datetime:
     day = now_local.date()
-    if now_local.hour < _BUSINESS_DAY_START_HOUR:
+    if now_local.time() < start:
         day = day - timedelta(days=1)
-    return datetime.combine(day, time(hour=_BUSINESS_DAY_START_HOUR), tzinfo=now_local.tzinfo)
+    return datetime.combine(day, start, tzinfo=now_local.tzinfo)
 
 
 def create_app(settings: Settings | None = None) -> Flask:
@@ -235,7 +233,7 @@ def create_app(settings: Settings | None = None) -> Flask:
         latest_office = _first_per_user(latest_office_all)
         latest_remote = _first_per_user(latest_remote_all)
 
-        # Each office's "today" starts at 04:00 in ITS OWN local time, not one shared
+        # Each office's "today" starts at settings.workday_start in ITS OWN local time, not one shared
         # instant — Moscow's business day and Hong Kong's business day begin several
         # hours apart in absolute UTC terms. Compute every configured office's own
         # cutoff, query from the earliest of them (so nothing is missed), then filter
@@ -245,8 +243,8 @@ def create_app(settings: Settings | None = None) -> Flask:
         office_day_start_utc: dict[str, datetime] = {}
         for name in office_names:
             office_tz = ZoneInfo(repository.office_timezone(name))
-            office_day_start_utc[name] = _business_day_start(now_utc.astimezone(office_tz)).astimezone(timezone.utc)
-        fallback_day_start_utc = _business_day_start(now_utc.astimezone(tz)).astimezone(timezone.utc)
+            office_day_start_utc[name] = _business_day_start(now_utc.astimezone(office_tz), settings.workday_start).astimezone(timezone.utc)
+        fallback_day_start_utc = _business_day_start(now_utc.astimezone(tz), settings.workday_start).astimezone(timezone.utc)
         query_start_utc = min(office_day_start_utc.values()) if office_day_start_utc else fallback_day_start_utc
 
         candidate_events = repository.get_events(query_start_utc, now_utc)
@@ -265,8 +263,8 @@ def create_app(settings: Settings | None = None) -> Flask:
         today_events = [evt for evt in candidate_events if _within_own_business_day(evt)]
         today_remote_events = [evt for evt in candidate_remote_events if _within_own_business_day_remote(evt)]
 
-        # Not build_breakdown()'s calendar-day buckets: a business day starting at 04:00
-        # can span two calendar dates for the couple of hours after midnight.
+        # Not build_breakdown()'s calendar-day buckets: a business day starting at workday_start
+        # spans two calendar dates until the next morning.
         # tz_lookup/office_lookup key everything per (domain, user, office) in that
         # office's own timezone, so a same-day appearance in two different offices is
         # never blended into one continuous-looking block, and each office's hours are
@@ -375,6 +373,7 @@ def create_app(settings: Settings | None = None) -> Flask:
             office_tables=office_tables,
             remote_rows=remote_rows,
             online_threshold_minutes=settings.online_threshold_minutes,
+            workday_start=settings.workday_start.strftime("%H:%M"),
             generated_at=datetime.now(tz).strftime("%H:%M:%S %Z"),
         )
 
@@ -404,6 +403,43 @@ def create_app(settings: Settings | None = None) -> Flask:
             date_from=date_from.isoformat(),
             date_to=date_to.isoformat(),
             existing_reports=existing_reports,
+            this_month=today_local.strftime("%Y-%m"),
+            offices=repository.office_group_order() or [],
+            late_after=(settings.work_start_report or {"late_after": time(11, 0)})["late_after"].strftime("%H:%M"),
+            systematic_over=(settings.work_start_report or {"systematic_over": 10})["systematic_over"],
+        )
+
+    @app.post("/reports/work-start")
+    @admin_required
+    def work_start_report_route():
+        from server import work_start_report as wsr
+        from server.attendance_db import transliterate
+
+        month_str = (request.form.get("month") or "").strip()
+        try:
+            month = date.fromisoformat(month_str + "-01")
+        except ValueError:
+            flash(t("Некорректный месяц."))
+            return redirect(url_for("reports_page"))
+        office = (request.form.get("office") or "").strip()
+        order = repository.office_group_order() or []
+        if office and office not in order:
+            flash(t("Выберите офис."))
+            return redirect(url_for("reports_page"))
+        cfg = settings.work_start_report or wsr.DEFAULTS
+        data = wsr.compute_work_start(
+            store, repository, month,
+            offices=[office] if office else None,
+            late_after=cfg["late_after"], systematic_over=cfg["systematic_over"],
+        )
+        titles = {"Москва": "Москва", "Дубай": "Дубай", "Гонконг": "Гонконг"}
+        payload = wsr.workbook_bytes(wsr.build_workbook(data, titles))
+        slug = re.sub(r"[^a-z0-9]+", "", transliterate(office)) if office else ""
+        name = f"Work_start_{month:%Y-%m}{('_' + slug) if slug else ''}.xlsx"
+        store.audit(session.get("username", "?"), "work-start-report", f"{month:%Y-%m}" + (f" ({office})" if office else ""))
+        return send_file(
+            io.BytesIO(payload), as_attachment=True, download_name=name,
+            mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
 
     @app.post("/reports/generate")
