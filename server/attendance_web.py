@@ -33,7 +33,7 @@ from flask import (
     url_for,
 )
 
-from server import attendance_report, daily_summary
+from server import allin, attendance_report, daily_summary
 from server.hr_summary import make_docx
 from server.i18n import current_lang, t
 from server.attendance_db import (
@@ -537,6 +537,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
                 "training": url_for("calendar_api_training"),
                 "reasons": url_for("calendar_api_late_reasons"),
                 "holiday": url_for("calendar_api_holiday"),
+                "allin": url_for("calendar_api_allin"),
             },
         }
         return render_template(
@@ -633,6 +634,35 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             download_name=f"Office_schedule_{day.isoformat()}.docx",
             mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         )
+
+    # ------------------------------------------------------------------ "All IN"
+    @app.get("/calendar/api/allin")
+    @login_required
+    def calendar_api_allin():
+        start, end = _parse_date(request.args.get("from")), _parse_date(request.args.get("to"))
+        if start is None or end is None or end < start:
+            return jsonify({"ok": False, "error": t("Укажите период: дата «с» не позже даты «по».")}), 400
+        if (end - start).days + 1 > allin.MAX_DAYS:
+            return jsonify({"ok": False, "error": t("Период не может быть длиннее года.")}), 400
+        max_absent = _int_or_none(request.args.get("max"))
+        if max_absent is None:
+            max_absent = 0
+        if not (0 <= max_absent <= 1000):
+            return jsonify({"ok": False, "error": t("Некорректные данные.")}), 400
+        kinds = [k for k in (request.args.get("kinds") or "").split(",") if k in allin.ALL_KINDS]
+        if not kinds:
+            return jsonify({"ok": False, "error": t("Выберите, что считать отсутствием.")}), 400
+        office = request.args.get("office") or ""
+        if office and not office_ok(office):
+            return jsonify({"ok": False, "error": t("Выберите офис.")}), 404
+        people = [e for e in sorted_employees() if not office or e.office == office]
+        ids = {e.id for e in people}
+        marks = {k: v for k, v in store.get_absences(start, end).items() if k[0] in ids}
+        late = {k: v for k, v in store.get_late(start, end).items() if k[0] in ids}
+        training = {k: v for k, v in store.get_training(start, end).items() if k[0] in ids}
+        holidays = [k for k in store.get_holidays(start, end) if k[0] in {e.office for e in people}]
+        result = allin.compute_allin(people, marks, late, training, holidays, start, end, kinds, max_absent)
+        return jsonify({"ok": True, "people": len(people), **result})
 
     @app.post("/calendar/api/late-reasons")
     @login_required

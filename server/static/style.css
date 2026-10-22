@@ -411,3 +411,13 @@ table.cal.hr td.mtot, table.cal.hr th.mtot-h { min-width: 46px; }
 /* HR summary dialog: two date inputs + checkboxes must fit the modal */
 #sum-form .modal-row { flex-wrap: wrap; gap: 10px 16px; }
 #sum-form input[type="date"] { width: 9.5em; min-width: 0; }
+
+/* "All IN": period dialog and the list of days */
+.modal.modal-wide { width: 640px; max-height: calc(100vh - 32px); overflow: auto; }
+.modal-checks { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; margin: 10px 0; }
+.allin-list { max-height: 52vh; overflow: auto; margin: 8px 0 14px; border-top: 1px solid #d9d9d4; }
+.allin-day { padding: 8px 2px; border-bottom: 1px solid #ecece8; }
+.allin-day ul { margin: 4px 0 0 18px; padding: 0; }
+.allin-why { color: #6b6b66; }
+.allin-ok { color: var(--accent, #3d7a14); }
+#allin-form .modal-row { flex-wrap: wrap; gap: 10px 16px; }

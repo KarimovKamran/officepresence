@@ -26,6 +26,7 @@
                 {% for o in offices %}<option value="{{ o }}" {{ 'selected' if o == office_filter else '' }}>{{ o }}</option>{% endfor %}
             </select>
         </form>
+        <button type="button" class="nav-btn" id="allin-open" title="{{ _('В какие дни периода все в офисе (или отсутствует не больше N человек)') }}">All IN</button>
         <a class="nav-btn" href="{{ url_for('calendar_summary_docx', office=office_filter or None) }}">{{ _('Сводка дня (Word)') }}</a>
     </div>
 </div>
@@ -76,6 +77,50 @@
         <input type="text" id="ctx-hol-name" maxlength="80" placeholder="{{ _('Название праздника') }}">
         <button type="button" class="ctx-item kind-holiday" data-act="holiday">{{ _('Отметить как праздник') }}</button>
         <button type="button" class="ctx-item" data-act="clear">{{ _('Снять праздник') }}</button>
+    </div>
+</div>
+
+<div class="modal-back" id="allin-modal" hidden>
+    <form class="modal modal-wide" id="allin-form" autocomplete="off">
+        <h3>All IN</h3>
+        <p class="muted">{{ _('Найти дни, когда все сотрудники в офисе, или когда отсутствует не больше заданного числа человек.') }}</p>
+        <div class="modal-row">
+            <label>{{ _('с') }} <input type="date" id="allin-from" required></label>
+            <label>{{ _('по') }} <input type="date" id="allin-to" required></label>
+        </div>
+        <div class="modal-row">
+            <label>{{ _('Офис') }}
+                <select id="allin-office">
+                    {% if offices|length > 1 %}<option value="">{{ _('Все мои офисы') }}</option>{% endif %}
+                    {% for o in offices %}<option value="{{ o }}" {{ 'selected' if o == office_filter else '' }}>{{ o }}</option>{% endfor %}
+                </select>
+            </label>
+            <label>{{ _('Максимум отсутствующих') }} <input type="number" id="allin-max" value="0" min="0" max="1000" step="1"></label>
+        </div>
+        <div class="modal-checks">
+            <span class="muted small">{{ _('Считать отсутствующим:') }}</span>
+            {% for k in ('vacation', 'sick', 'trip', 'remote') %}<label class="check"><input type="checkbox" name="allin-kind" value="{{ k }}" checked> {{ kind_labels[k] }}</label>{% endfor %}
+            <label class="check"><input type="checkbox" name="allin-kind" value="late"> Late arrival</label>
+            <label class="check"><input type="checkbox" name="allin-kind" value="training"> {{ _('Обучение') }}</label>
+        </div>
+        <p class="modal-err" id="allin-err"></p>
+        <div class="modal-actions">
+            <button type="submit" class="nav-btn nav-today">{{ _('Показать') }}</button>
+            <button type="button" class="nav-btn" id="allin-cancel">{{ _('Отмена') }}</button>
+        </div>
+        <p class="muted small">{{ _('0 — только дни, когда в офисе все. Считаются рабочие дни (пн–пт, без праздников офиса) и только ручные отметки календаря; без отметки человек в офисе.') }}</p>
+    </form>
+</div>
+
+<div class="modal-back" id="allin-result" hidden>
+    <div class="modal modal-wide" role="dialog" aria-labelledby="allin-title">
+        <h3 id="allin-title">All IN</h3>
+        <p class="muted" id="allin-sub"></p>
+        <div class="allin-list" id="allin-list"></div>
+        <div class="modal-actions">
+            <button type="button" class="nav-btn" id="allin-back">{{ _('Назад') }}</button>
+            <button type="button" class="nav-btn nav-today" id="allin-close">{{ _('Закрыть') }}</button>
+        </div>
     </div>
 </div>
 
@@ -401,6 +446,59 @@
     window.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { hideMenu(); clearSel(); } });
     wrap.addEventListener('scroll', hideMenu);
     window.addEventListener('resize', hideMenu);
+
+    // ---------------------------------------------------------------- "All IN": days when everybody is in the office
+    (function () {
+        var form = document.getElementById('allin-form'), m1 = document.getElementById('allin-modal'), m2 = document.getElementById('allin-result');
+        var fFrom = document.getElementById('allin-from'), fTo = document.getElementById('allin-to'), fOffice = document.getElementById('allin-office');
+        var fMax = document.getElementById('allin-max'), err = document.getElementById('allin-err');
+        var list = document.getElementById('allin-list'), sub = document.getElementById('allin-sub');
+        function iso(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+        function dmy(s) { return s.slice(8, 10) + '.' + s.slice(5, 7) + '.' + s.slice(0, 4); }
+        function why(code) { return code === 'late' ? 'Late arrival' : code === 'training' ? T('Обучение') : D.labels[code]; }
+        document.getElementById('allin-open').addEventListener('click', function () {
+            if (!fFrom.value) { var t0 = new Date(D.today + 'T00:00:00'), t1 = new Date(t0); t1.setDate(t0.getDate() + 30); fFrom.value = D.today; fTo.value = iso(t1); }
+            err.textContent = ''; m2.hidden = true; m1.hidden = false;
+        });
+        document.getElementById('allin-cancel').addEventListener('click', function () { m1.hidden = true; });
+        document.getElementById('allin-close').addEventListener('click', function () { m2.hidden = true; });
+        document.getElementById('allin-back').addEventListener('click', function () { m2.hidden = true; m1.hidden = false; });
+        [m1, m2].forEach(function (m) { m.addEventListener('mousedown', function (ev) { if (ev.target === m) m.hidden = true; }); });
+        document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { m1.hidden = true; m2.hidden = true; } });
+        form.addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            var kinds = Array.prototype.map.call(form.querySelectorAll('input[name=allin-kind]:checked'), function (c) { return c.value; });
+            var max = parseInt(fMax.value, 10); if (isNaN(max) || max < 0) max = 0;
+            var msg = '';
+            if (!fFrom.value || !fTo.value || fTo.value < fFrom.value) msg = T('Укажите период: дата «с» не позже даты «по».');
+            else if ((new Date(fTo.value) - new Date(fFrom.value)) / 864e5 + 1 > 366) msg = T('Период не может быть длиннее года.');
+            else if (!kinds.length) msg = T('Выберите, что считать отсутствием.');
+            if (msg) { err.textContent = msg; return; }
+            err.textContent = '';
+            var q = '?from=' + fFrom.value + '&to=' + fTo.value + '&office=' + encodeURIComponent(fOffice.value) + '&max=' + max + '&kinds=' + kinds.join(',');
+            fetch(D.urls.allin + q, { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
+                if (!j.ok) { err.textContent = j.error || 'Error'; return; }
+                showResult(j, max);
+            }).catch(function () { err.textContent = T('Ошибка сети — не сохранено.'); });
+        });
+        function showResult(j, max) {
+            var multi = j.offices.length > 1, html = [];
+            document.getElementById('allin-title').textContent = max === 0 ? T('All IN: все в офисе') : T('All IN: отсутствует не больше {n}', { n: max });
+            sub.textContent = dmy(fFrom.value) + ' — ' + dmy(fTo.value) + ', ' + (fOffice.value || j.offices.join(', ')) + '. ' +
+                T('Подходящих дней: {n} из {m} рабочих.', { n: j.days.length, m: j.working_days });
+            if (!j.working_days) html.push('<p class="muted">' + esc(T('В этом периоде нет рабочих дней.')) + '</p>');
+            else if (!j.days.length) html.push('<p class="muted">' + esc(max === 0 ? T('Нет ни одного дня, когда все в офисе. Увеличьте допустимое число отсутствующих.') : T('Нет дней, подходящих под условие.')) + '</p>');
+            j.days.forEach(function (d) {
+                var dt = new Date(d.date + 'T00:00:00'), head = dmy(d.date).slice(0, 5) + ' ' + DOW[dt.getDay()];
+                var body = d.away.length
+                    ? d.away.map(function (a) { return '<li>' + esc(a.name) + (multi ? ' <span class="muted">(' + esc(a.office) + ')</span>' : '') + ' — <span class="allin-why">' + esc(a.why.map(why).join(', ')) + '</span></li>'; }).join('')
+                    : '';
+                html.push('<div class="allin-day"><b>' + esc(head) + '</b> ' + (d.away.length ? '<span class="muted">' + esc(T('отсутствует: {n}', { n: d.away.length })) + '</span><ul>' + body + '</ul>' : '<span class="allin-ok">' + esc(T('все в офисе')) + ' (' + d.expected + ')</span>') + '</div>');
+            });
+            list.innerHTML = html.join('');
+            m1.hidden = true; m2.hidden = false;
+        }
+    })();
 
     // ---------------------------------------------------------------- "Обучение": ask for the hours first
     var modal = document.getElementById('train-modal'), tFrom = document.getElementById('train-from'), tTo = document.getElementById('train-to');
