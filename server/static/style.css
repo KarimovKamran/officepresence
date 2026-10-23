@@ -436,3 +436,23 @@ table.cal.hr td.mtot, table.cal.hr th.mtot-h { min-width: 46px; }
 .users-table th { cursor: pointer; user-select: none; white-space: nowrap; }
 .users-table th.sorted::after { content: ' ▾'; color: var(--ink-dim); }
 .users-table th.sorted[data-dir="asc"]::after { content: ' ▴'; }
+.users-section { margin: 0 0 34px; }
+.users-h { font: 400 22px var(--serif); margin: 0 0 10px; }
+.users-n { color: var(--ink-dim); font-size: 16px; }
+.users-stale { border-top: 1px solid var(--line-solid); padding-top: 22px; }
+.users-stale .users-h { color: var(--offline); }
+.users-stale table.users-table { border-left: 3px solid var(--offline); background: #fffaf3; }
+.users-stale table.users-table tbody td { color: var(--ink-dim); }
+/* одинаковые ширины колонок в обеих таблицах страницы «Пользователи» */
+.users-table { table-layout: fixed; width: 100%; }
+.users-table th { white-space: normal; }
+.users-table th:nth-child(1) { width: 11%; }
+.users-table th:nth-child(2) { width: 13%; }
+.users-table th:nth-child(3) { width: 12%; }
+.users-table th:nth-child(4) { width: 10%; }
+.users-table th:nth-child(5) { width: 10%; }
+.users-table th:nth-child(6) { width: 11%; }
+.users-table th:nth-child(7) { width: 12%; }
+.users-table th:nth-child(8) { width: 10%; }
+.users-table th:nth-child(9) { width: 11%; }
+.users-table td { overflow: hidden; text-overflow: ellipsis; }

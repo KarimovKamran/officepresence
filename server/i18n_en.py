@@ -353,7 +353,7 @@ EN = {
     'Отчёт «Начало работы»': '“Work start” report',
     'Пользователи': 'Users',
     'Пользователи и последний пакет': 'Users and their last packet',
-    'Все логины, которые когда-либо присылали пакет (вся история базы), и время их последнего пакета — по {tz}. «В сети» — пакет пришёл за последние {n} мин. Страница доступна только администратору.': 'Every login that ever sent a packet (the whole history of the database) and the time of its last packet, in {tz}. “Online” = a packet arrived within the last {n} min. Administrator only.',
+    'Все логины, которые когда-либо присылали пакет (вся история базы), и время их последнего пакета — по {tz}. «В сети» — пакет пришёл за последние {n} мин. Логины, от которых не было пакетов больше {d} дн., вынесены в отдельную таблицу ниже. Страница доступна только администратору.': 'Every login that ever sent a packet (the whole history of the database) and the time of its last packet, in {tz}. “Online” = a packet arrived within the last {n} min. Logins with no packets for more than {d} days are in a separate table below. Administrator only.',
     'Поиск: логин, сотрудник, компьютер, IP…': 'Search: login, employee, computer, IP…',
     'Показано:': 'Shown:',
     'из': 'of',
@@ -364,4 +364,7 @@ EN = {
     '{n} дн. назад': '{n} d ago',
     'В базе пока нет ни одного пакета.': 'There are no packets in the database yet.',
     'Прочая активность': 'Other activity',
+    'Были на связи за последние {d} дн.': 'Seen in the last {d} days',
+    'Не было на связи больше {d} дн.': 'Not seen for more than {d} days',
+    'Таких нет.': 'None.',
 }

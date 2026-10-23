@@ -4,16 +4,16 @@
 {% block content %}
 <div class="page-header">
     <h1>{{ _('Пользователи и последний пакет') }}</h1>
-    <p class="muted">{{ _('Все логины, которые когда-либо присылали пакет (вся история базы), и время их последнего пакета — по {tz}. «В сети» — пакет пришёл за последние {n} мин. Страница доступна только администратору.', tz=settings_tz, n=online_threshold_minutes) }}</p>
+    <p class="muted">{{ _('Все логины, которые когда-либо присылали пакет (вся история базы), и время их последнего пакета — по {tz}. «В сети» — пакет пришёл за последние {n} мин. Логины, от которых не было пакетов больше {d} дн., вынесены в отдельную таблицу ниже. Страница доступна только администратору.', tz=settings_tz, n=online_threshold_minutes, d=stale_days) }}</p>
 </div>
 
 <div class="users-tools">
-    <input type="search" id="u-search" placeholder="{{ _('Поиск: логин, сотрудник, компьютер, IP…') }}" autocomplete="off">
+    <input type="search" id="u-search" placeholder="{{ _('Поиск: логин, сотрудник, компьютер, IP…') }}" autocomplete="off" autofocus>
     <span class="muted small">{{ _('Показано:') }} <b id="u-count">{{ rows|length }}</b> {{ _('из') }} {{ rows|length }}</span>
 </div>
 
-{% if rows %}
-<table class="data-table users-table" id="u-table">
+{% macro users_table(items, tid) %}
+<table class="data-table users-table" id="{{ tid }}">
     <thead>
         <tr>
             <th data-type="num">{{ _('Статус') }}</th>
@@ -28,7 +28,7 @@
         </tr>
     </thead>
     <tbody>
-    {% for r in rows %}
+    {% for r in items %}
         <tr data-q="{{ (r.user ~ ' ' ~ r.employee ~ ' ' ~ r.host ~ ' ' ~ r.ip ~ ' ' ~ r.where)|lower }}">
             <td data-v="{{ 1 if r.online else 0 }}">{% if r.online %}<span class="badge badge-online">{{ _('в сети') }}</span>{% else %}<span class="badge badge-offline">{{ _('не на связи') }}</span>{% endif %}</td>
             <td data-v="{{ r.user|lower }}">{{ r.user }}</td>
@@ -46,38 +46,62 @@
     {% endfor %}
     </tbody>
 </table>
+{% endmacro %}
+
+{% if rows %}
+<section class="users-section" id="u-sec-active">
+    <h2 class="users-h">{{ _('Были на связи за последние {d} дн.', d=stale_days) }} <span class="users-n">(<span class="sec-count">{{ active_rows|length }}</span>)</span></h2>
+    {% if active_rows %}{{ users_table(active_rows, 'u-table-active') }}{% else %}<p class="muted">{{ _('Таких нет.') }}</p>{% endif %}
+</section>
+
+{% if stale_rows %}
+<section class="users-section users-stale" id="u-sec-stale">
+    <h2 class="users-h">{{ _('Не было на связи больше {d} дн.', d=stale_days) }} <span class="users-n">(<span class="sec-count">{{ stale_rows|length }}</span>)</span></h2>
+    {{ users_table(stale_rows, 'u-table-stale') }}
+</section>
+{% endif %}
 {% else %}
 <p class="muted">{{ _('В базе пока нет ни одного пакета.') }}</p>
 {% endif %}
 
 <script>
 (function () {
-    var table = document.getElementById('u-table'); if (!table) return;
-    var body = table.tBodies[0], search = document.getElementById('u-search'), count = document.getElementById('u-count');
+    var tables = Array.prototype.slice.call(document.querySelectorAll('table.users-table'));
+    if (!tables.length) return;
+    var search = document.getElementById('u-search'), count = document.getElementById('u-count');
     function filter() {
-        var words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean), n = 0;
-        Array.prototype.forEach.call(body.rows, function (tr) {
-            var ok = words.every(function (w) { return tr.dataset.q.indexOf(w) >= 0; });
-            tr.hidden = !ok; if (ok) n++;
+        var words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean), total = 0;
+        tables.forEach(function (table) {
+            var n = 0;
+            Array.prototype.forEach.call(table.tBodies[0].rows, function (tr) {
+                var ok = words.every(function (w) { return tr.dataset.q.indexOf(w) >= 0; });
+                tr.hidden = !ok; if (ok) n++;
+            });
+            var sec = table.closest('section'); sec.querySelector('.sec-count').textContent = n;
+            table.hidden = (n === 0 && words.length > 0);                       // в этой таблице под поиск никого нет
+            total += n;
         });
-        count.textContent = n;
+        count.textContent = total;
     }
     search.addEventListener('input', filter);
     // sort by a column header; first click = descending for numbers (newest / biggest first), ascending for text
-    var cur = { col: 6, dir: -1 };
-    table.tHead.addEventListener('click', function (ev) {
-        var th = ev.target.closest('th'); if (!th) return;
-        var col = th.cellIndex, num = th.dataset.type === 'num';
-        cur = { col: col, dir: cur.col === col ? -cur.dir : (num ? -1 : 1) };
-        var rows = Array.prototype.slice.call(body.rows);
-        rows.sort(function (a, b) {
-            var x = a.cells[col].dataset.v, y = b.cells[col].dataset.v;
-            var r = num ? (+x) - (+y) : x.localeCompare(y, 'ru');
-            return r * cur.dir || (+b.cells[6].dataset.v) - (+a.cells[6].dataset.v);
+    tables.forEach(function (table) {
+        var body = table.tBodies[0], cur = { col: 6, dir: -1 };
+        table.tHead.addEventListener('click', function (ev) {
+            var th = ev.target.closest('th'); if (!th) return;
+            var col = th.cellIndex, num = th.dataset.type === 'num';
+            cur = { col: col, dir: cur.col === col ? -cur.dir : (num ? -1 : 1) };
+            var rows = Array.prototype.slice.call(body.rows);
+            rows.sort(function (a, b) {
+                var x = a.cells[col].dataset.v, y = b.cells[col].dataset.v;
+                var r = num ? (+x) - (+y) : x.localeCompare(y, 'ru');
+                return r * cur.dir || (+b.cells[6].dataset.v) - (+a.cells[6].dataset.v);
+            });
+            rows.forEach(function (r) { body.appendChild(r); });
+            Array.prototype.forEach.call(table.tHead.rows[0].cells, function (c) { c.classList.toggle('sorted', c === th); c.dataset.dir = c === th ? (cur.dir < 0 ? 'desc' : 'asc') : ''; });
         });
-        rows.forEach(function (r) { body.appendChild(r); });
-        Array.prototype.forEach.call(table.tHead.rows[0].cells, function (c) { c.classList.toggle('sorted', c === th); c.dataset.dir = c === th ? (cur.dir < 0 ? 'desc' : 'asc') : ''; });
     });
+    filter();
 })();
 </script>
 {% endblock %}

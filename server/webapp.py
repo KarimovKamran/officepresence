@@ -66,6 +66,9 @@ def _business_day_start(now_local: datetime, start: time) -> datetime:
     return datetime.combine(day, start, tzinfo=now_local.tzinfo)
 
 
+_USERS_STALE_DAYS = 7   # страница «Пользователи»: кто не присылал пакеты дольше этого — в отдельной таблице
+
+
 def create_app(settings: Settings | None = None) -> Flask:
     settings = settings or load_settings(DEFAULT_CONFIG_PATH)
 
@@ -416,7 +419,11 @@ def create_app(settings: Settings | None = None) -> Flask:
                 "age": age,
                 "online": age <= settings.online_threshold_minutes,
             })
+        stale_minutes = _USERS_STALE_DAYS * 1440
         return render_template("users.html", rows=rows, settings_tz=settings.timezone,
+                               active_rows=[r for r in rows if r["age"] <= stale_minutes],
+                               stale_rows=[r for r in rows if r["age"] > stale_minutes],
+                               stale_days=_USERS_STALE_DAYS,
                                online_threshold_minutes=settings.online_threshold_minutes)
 
     @app.get("/reports")
