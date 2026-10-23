@@ -28,6 +28,7 @@
 
 <h2>{{ _('Начало работы') }}</h2>
 <p class="muted">{{ _('Матрица за месяц: сотрудник × дни, в ячейке — время первого пакета из офисной сети (местное время офиса). Приход позже {late} в рабочий день выделен; больше {n} опозданий за месяц — отметка «Систематические опоздания».', late=late_after, n=systematic_over) }}</p>
+{% if min_packets > 1 %}<p class="muted">{{ _('Одиночные случайные пакеты (например, кто-то задел мышь) не считаются: приход подтверждён, если в течение {win} мин после него пришло не менее {k} пакетов.', win=confirm_minutes, k=min_packets) }}</p>{% endif %}
 <form method="post" action="{{ url_for('work_start_report_route') }}" class="report-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>

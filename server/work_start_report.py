@@ -3,7 +3,7 @@
 
 An .xlsx matrix — one block per office, one row per employee, one column per day of the month:
 
-* the cell is the time of the person's FIRST heartbeat from an office network that day, as the local
+* the cell is the time of the person's FIRST (CONFIRMED, see server/arrival.py: a lone stray packet does not count) heartbeat from an office network that day, as the local
   clock of the office where that computer sits (its own timezone, decided by the packet's source IP);
   a day with no office packet stays empty (remote work, vacation, a day off, a computer that was off);
 * an arrival later than `late_after` (11:00) on a working day (Mon–Fri, not a holiday of the person's own
@@ -24,6 +24,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+from server.arrival import DEFAULT_MIN_PACKETS, DEFAULT_WINDOW_MINUTES, confirmed_start
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
@@ -33,7 +34,8 @@ MONTHS_RU = ("Январь", "Февраль", "Март", "Апрель", "Ма
              "Ноябрь", "Декабрь")
 DOW_RU = ("пн", "вт", "ср", "чт", "пт", "сб", "вс")
 
-DEFAULTS = {"late_after": time(11, 0), "systematic_over": 10}
+DEFAULTS = {"late_after": time(11, 0), "systematic_over": 10,
+            "min_packets": DEFAULT_MIN_PACKETS, "confirm_minutes": DEFAULT_WINDOW_MINUTES}
 
 
 @dataclass
@@ -63,6 +65,8 @@ class WorkStartData:
     blocks: list[OfficeBlock]
     late_after: time
     systematic_over: int
+    min_packets: int = DEFAULT_MIN_PACKETS
+    confirm_minutes: int = DEFAULT_WINDOW_MINUTES
 
 
 def month_bounds(first: date) -> tuple[date, date]:
@@ -82,6 +86,8 @@ def compute_work_start(
     offices: Optional[list[str]] = None,
     late_after: time = DEFAULTS["late_after"],
     systematic_over: int = DEFAULTS["systematic_over"],
+    min_packets: int = DEFAULTS["min_packets"],
+    confirm_minutes: int = DEFAULTS["confirm_minutes"],
 ) -> WorkStartData:
     first, last = month_bounds(month)
     days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
@@ -99,7 +105,7 @@ def compute_work_start(
     lo = datetime.combine(first - timedelta(days=1), time(0), tzinfo=timezone.utc)
     hi = datetime.combine(last + timedelta(days=2), time(0), tzinfo=timezone.utc)
     tz_cache: dict[str, ZoneInfo] = {}
-    best: dict[tuple[int, date], time] = {}
+    stamps: dict[tuple[int, date], list[datetime]] = {}
     for evt in repository.get_events(lo, hi):
         emp_id = login_to_emp.get(((evt.domain or "").strip().lower(), (evt.user or "").strip().lower()))
         if emp_id not in by_id:
@@ -109,12 +115,15 @@ def compute_work_start(
         local = evt.received_at_utc.astimezone(tz)
         if not (first <= local.date() <= last):
             continue
-        t = local.time().replace(second=0, microsecond=0)
-        key = (emp_id, local.date())
-        if key not in best or t < best[key]:
-            best[key] = t
+        stamps.setdefault((emp_id, local.date()), []).append(local)
 
-    for (emp_id, day), t in best.items():
+    for (emp_id, day), times in stamps.items():
+        times.sort()
+        # a lone stray packet (a cleaner touched the mouse) is not an arrival: see server/arrival.py
+        start = confirmed_start(times, min_packets, confirm_minutes)
+        if start is None:
+            continue
+        t = start.time().replace(second=0, microsecond=0)
         row = rows[emp_id]
         row.arrivals[day] = t
         emp = by_id[emp_id]
@@ -128,7 +137,7 @@ def compute_work_start(
             [rows[e.id] for e in employees if e.office == office],
             {d for (o, d) in holidays_all if o == office},
         ))
-    return WorkStartData(first, days, blocks, late_after, systematic_over)
+    return WorkStartData(first, days, blocks, late_after, systematic_over, min_packets, confirm_minutes)
 
 
 # ------------------------------------------------------------------ .xlsx
@@ -154,7 +163,9 @@ def build_workbook(data: WorkStartData, office_titles: Optional[dict[str, str]] 
     ws.cell(row=1, column=1, value=title).font = Font(bold=True, size=14)
     ws.cell(row=2, column=1, value=(
         f"Время первого пакета из офисной сети за день (местное время офиса). Красным — приход позже "
-        f"{data.late_after:%H:%M} в рабочий день. Более {data.systematic_over} опозданий за месяц — «{MARK}».")
+        f"{data.late_after:%H:%M} в рабочий день. Более {data.systematic_over} опозданий за месяц — «{MARK}». "
+        + (f"Одиночные случайные пакеты не считаются: приход подтверждён, если в течение {data.confirm_minutes} мин "
+           f"после него пришло не менее {data.min_packets} пакетов." if data.min_packets > 1 else ""))
     ).font = Font(italic=True, color="595959")
 
     head = 4

@@ -47,6 +47,7 @@ from flask import (  # noqa: E402
 from werkzeug.security import check_password_hash  # noqa: E402
 
 from server import report  # noqa: E402
+from server.arrival import confirmed_start  # noqa: E402
 from server.attendance_db import AttendanceStore  # noqa: E402
 from server.db import PresenceRepository  # noqa: E402
 from server.settings import DEFAULT_CONFIG_PATH, Settings, load_settings  # noqa: E402
@@ -277,11 +278,24 @@ def create_app(settings: Settings | None = None) -> Flask:
             office_lookup=repository.office_group_for_ip,
         )
 
-        first_seen_utc: dict[tuple, datetime] = {}
+        # "First packet today" skips a lone stray packet (a cleaner touched the mouse): the first packet that is
+        # followed by enough more within the window (see server/arrival.py). While nothing is confirmed yet (a person
+        # has just arrived), the raw first packet is shown rather than a dash.
+        arr_cfg = settings.work_start_report or {}
+        arr_min, arr_win = arr_cfg.get("min_packets", 3), arr_cfg.get("confirm_minutes", 60)
+
+        def _first_seen(stamps: dict[tuple, list[datetime]]) -> dict[tuple, datetime]:
+            out = {}
+            for k, times in stamps.items():
+                times.sort()
+                out[k] = confirmed_start(times, arr_min, arr_win) or times[0]
+            return out
+
+        office_stamps: dict[tuple, list[datetime]] = {}
         for evt in today_events:
             key = (evt.domain, evt.user, repository.office_group_for_ip(evt.source_ip))
-            if key not in first_seen_utc or evt.received_at_utc < first_seen_utc[key]:
-                first_seen_utc[key] = evt.received_at_utc
+            office_stamps.setdefault(key, []).append(evt.received_at_utc)
+        first_seen_utc = _first_seen(office_stamps)
 
         # Remote sessions/first-seen are computed the same way, but grouped by HOSTNAME
         # (not source IP, which is meaningless for a remote computer) — see
@@ -301,12 +315,11 @@ def create_app(settings: Settings | None = None) -> Flask:
                 timestamps, settings.interval_minutes, settings.pause_threshold_minutes
             )
 
-        remote_first_seen_utc: dict[tuple, datetime] = {}
+        remote_stamps: dict[tuple, list[datetime]] = {}
         for evt in today_remote_events:
             home_office = repository.remote_home_office_for_host(evt.host)
-            key = (evt.domain, evt.user, home_office)
-            if key not in remote_first_seen_utc or evt.received_at_utc < remote_first_seen_utc[key]:
-                remote_first_seen_utc[key] = evt.received_at_utc
+            remote_stamps.setdefault((evt.domain, evt.user, home_office), []).append(evt.received_at_utc)
+        remote_first_seen_utc = _first_seen(remote_stamps)
 
         office_index = {name: i for i, name in enumerate(office_names)}
 
@@ -407,6 +420,8 @@ def create_app(settings: Settings | None = None) -> Flask:
             offices=repository.office_group_order() or [],
             late_after=(settings.work_start_report or {"late_after": time(11, 0)})["late_after"].strftime("%H:%M"),
             systematic_over=(settings.work_start_report or {"systematic_over": 10})["systematic_over"],
+            min_packets=(settings.work_start_report or {"min_packets": 3})["min_packets"],
+            confirm_minutes=(settings.work_start_report or {"confirm_minutes": 60})["confirm_minutes"],
         )
 
     @app.post("/reports/work-start")
@@ -431,6 +446,7 @@ def create_app(settings: Settings | None = None) -> Flask:
             store, repository, month,
             offices=[office] if office else None,
             late_after=cfg["late_after"], systematic_over=cfg["systematic_over"],
+            min_packets=cfg["min_packets"], confirm_minutes=cfg["confirm_minutes"],
         )
         titles = {"Москва": "Москва", "Дубай": "Дубай", "Гонконг": "Гонконг"}
         payload = wsr.workbook_bytes(wsr.build_workbook(data, titles))

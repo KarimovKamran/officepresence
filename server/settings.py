@@ -398,7 +398,8 @@ def _parse_hhmm(value, key: str) -> "time":
 
 def _load_workday(raw: dict) -> tuple:
     """config.json: "workday_start": "08:30" and optional "work_start_report": {"late_after": "11:00",
-    "systematic_over": 10}."""
+    "systematic_over": 10, "min_packets": 3, "confirm_minutes": 60}.
+    min_packets/confirm_minutes: a lone stray packet (somebody touched the mouse) is not an arrival — see server/arrival.py."""
     start = _parse_hhmm(raw.get("workday_start", "08:30"), "workday_start")
     cfg = raw.get("work_start_report")
     if cfg is None:
@@ -408,7 +409,13 @@ def _load_workday(raw: dict) -> tuple:
     out = {
         "late_after": _parse_hhmm(cfg.get("late_after", "11:00"), "work_start_report.late_after"),
         "systematic_over": int(cfg.get("systematic_over", 10)),
+        "min_packets": int(cfg.get("min_packets", 3)),
+        "confirm_minutes": int(cfg.get("confirm_minutes", 60)),
     }
     if out["systematic_over"] < 0:
         raise RuntimeError("config.json: work_start_report.systematic_over must be 0 or more.")
+    if out["min_packets"] < 1:
+        raise RuntimeError("config.json: work_start_report.min_packets must be 1 or more (1 = no check).")
+    if out["confirm_minutes"] < 1:
+        raise RuntimeError("config.json: work_start_report.confirm_minutes must be 1 or more.")
     return start, out

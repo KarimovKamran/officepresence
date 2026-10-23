@@ -348,6 +348,7 @@ EN = {
     'Начало работы': 'Work start',
     'Некорректный месяц.': 'Invalid month.',
     'Месяц': 'Month',
+    'Одиночные случайные пакеты (например, кто-то задел мышь) не считаются: приход подтверждён, если в течение {win} мин после него пришло не менее {k} пакетов.': 'One-off stray packets (for example, someone brushed the mouse) do not count: an arrival is confirmed if at least {k} packets come within {win} minutes after it.',
     'Матрица за месяц: сотрудник × дни, в ячейке — время первого пакета из офисной сети (местное время офиса). Приход позже {late} в рабочий день выделен; больше {n} опозданий за месяц — отметка «Систематические опоздания».': 'Monthly matrix: employee × days; a cell is the time of the first packet from the office network (office local time). An arrival after {late} on a working day is highlighted; more than {n} late arrivals in a month get a “systematic lateness” mark (the mark text in the file is in Russian).',
     'Отчёт «Начало работы»': '“Work start” report',
 }
