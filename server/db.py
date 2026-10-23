@@ -38,6 +38,12 @@ class LatestHeartbeat:
     last_seen_utc: datetime  # timezone-aware, UTC
 
 
+def _parse_utc(value: str) -> datetime:
+    """A stored timestamp as an aware UTC datetime. Old or hand-made rows may lack the offset (read as UTC)."""
+    dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00") if str(value).strip().endswith("Z") else str(value).strip())
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
 @dataclass
 class UserLastSeen:
     domain: str
@@ -346,7 +352,7 @@ class PresenceRepository:
                       else self.remote_home_office_for_host(r["host_name"]) if category == "remote" else None)
             out[(r["domain"], r["user_name"])] = UserLastSeen(
                 domain=r["domain"], user=r["user_name"], host=r["host_name"], source_ip=r["source_ip"],
-                last_seen_utc=datetime.fromisoformat(r["last_at"]), first_seen_utc=datetime.fromisoformat(r["first_at"]),
+                last_seen_utc=_parse_utc(r["last_at"]), first_seen_utc=_parse_utc(r["first_at"]),
                 category=category, office=office,
             )
         return sorted(out.values(), key=lambda u: u.last_seen_utc, reverse=True)
@@ -362,7 +368,7 @@ class PresenceRepository:
             ).fetchone()
             if row is None or row[0] is None:
                 return 0
-            if last_before_utc is not None and datetime.fromisoformat(row[0]) >= last_before_utc:
+            if last_before_utc is not None and _parse_utc(row[0]) >= last_before_utc:
                 return None
             cur = conn.execute("DELETE FROM presence_events WHERE domain = ? AND user_name = ?", (domain, user))
             return cur.rowcount

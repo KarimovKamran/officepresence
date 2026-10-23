@@ -440,6 +440,7 @@ def create_app(settings: Settings | None = None) -> Flask:
     def users_stale_export():
         """Выгрузка в Excel всех, от кого не было пакетов больше _USERS_STALE_DAYS дней."""
         from openpyxl import Workbook
+        from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
         from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
         from openpyxl.utils import get_column_letter
 
@@ -459,6 +460,8 @@ def create_app(settings: Settings | None = None) -> Flask:
         for r, row in enumerate(stale, 5):
             vals = [row["user"], row["employee"], row["host"], row["ip"], row["where"], row["last_dt"], row["age"] // 1440, row["first_dt"]]
             for c, v in enumerate(vals, 1):
+                if isinstance(v, str):
+                    v = ILLEGAL_CHARACTERS_RE.sub("", v)       # управляющие символы в имени ПК/логине ломают .xlsx
                 cell = ws.cell(row=r, column=c, value=v or None)
                 cell.border = Border(left=thin, right=thin, top=thin, bottom=thin)
                 if c in (6, 8):
