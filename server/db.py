@@ -38,6 +38,18 @@ class LatestHeartbeat:
     last_seen_utc: datetime  # timezone-aware, UTC
 
 
+@dataclass
+class UserLastSeen:
+    domain: str
+    user: str
+    host: str          # computer of the LAST packet
+    source_ip: str     # source IP of the last packet
+    last_seen_utc: datetime
+    first_seen_utc: datetime
+    category: str      # "office" / "remote" / "other" — where the last packet came from
+    office: str | None  # office of the last packet (by IP for "office", by computer name for "remote")
+
+
 class PresenceRepository:
     def __init__(
         self,
@@ -311,3 +323,30 @@ class PresenceRepository:
         from computers recognized as working remotely (see get_remote_events()). Feeds
         the dashboard's "Удалёнка" table."""
         return self._latest_heartbeats_for_category(since_utc, "remote")
+
+
+    def get_all_users_last_seen(self) -> list[UserLastSeen]:
+        """Every (domain, user) that ever sent a heartbeat, with the time and origin of the LAST packet and the time of
+        the first one — the whole history, whatever its age. Newest last packet first. One pass over the
+        (domain, user_name, received_at_utc) index, so it stays cheap on a big database."""
+        with self._connect() as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                "SELECT e.domain AS domain, e.user_name AS user_name, e.host_name AS host_name, e.source_ip AS source_ip, "
+                "       e.received_at_utc AS last_at, g.first_at AS first_at "
+                "FROM presence_events e "
+                "JOIN (SELECT domain, user_name, MIN(received_at_utc) AS first_at, MAX(received_at_utc) AS last_at "
+                "      FROM presence_events GROUP BY domain, user_name) g "
+                "  ON e.domain = g.domain AND e.user_name = g.user_name AND e.received_at_utc = g.last_at"
+            ).fetchall()
+        out: dict[tuple[str, str], UserLastSeen] = {}
+        for r in rows:                      # two packets with the very same timestamp: the later row wins
+            category = self._category_for(r["source_ip"], r["host_name"])
+            office = (self.office_group_for_ip(r["source_ip"]) if category == "office"
+                      else self.remote_home_office_for_host(r["host_name"]) if category == "remote" else None)
+            out[(r["domain"], r["user_name"])] = UserLastSeen(
+                domain=r["domain"], user=r["user_name"], host=r["host_name"], source_ip=r["source_ip"],
+                last_seen_utc=datetime.fromisoformat(r["last_at"]), first_seen_utc=datetime.fromisoformat(r["first_at"]),
+                category=category, office=office,
+            )
+        return sorted(out.values(), key=lambda u: u.last_seen_utc, reverse=True)

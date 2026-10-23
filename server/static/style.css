@@ -429,3 +429,10 @@ table.cal.hr td.mtot, table.cal.hr th.mtot-h { min-width: 46px; }
 .allin-why { color: #6b6b66; }
 .allin-ok { color: var(--accent, #3d7a14); }
 #allin-form .modal-row { flex-wrap: wrap; gap: 10px 16px; }
+
+/* страница «Пользователи» (админ): поиск и сортировка по заголовку */
+.users-tools { display: flex; align-items: center; gap: 16px; margin: 0 0 14px; }
+.users-tools input[type=search] { flex: 0 1 360px; padding: 8px 10px; border: 1px solid var(--line-solid); background: #fff; font: 400 14px var(--sans); }
+.users-table th { cursor: pointer; user-select: none; white-space: nowrap; }
+.users-table th.sorted::after { content: ' ▾'; color: var(--ink-dim); }
+.users-table th.sorted[data-dir="asc"]::after { content: ' ▴'; }

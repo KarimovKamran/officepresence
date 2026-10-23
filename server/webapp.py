@@ -51,7 +51,7 @@ from server.arrival import confirmed_start  # noqa: E402
 from server.attendance_db import AttendanceStore  # noqa: E402
 from server.db import PresenceRepository  # noqa: E402
 from server.settings import DEFAULT_CONFIG_PATH, Settings, load_settings  # noqa: E402
-from server.i18n import register_i18n, t
+from server.i18n import current_lang, register_i18n, t
 
 _SAFE_REPORT_FILENAME = re.compile(r"^OfficePresence_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.xlsx$")
 
@@ -389,6 +389,35 @@ def create_app(settings: Settings | None = None) -> Flask:
             workday_start=settings.workday_start.strftime("%H:%M"),
             generated_at=datetime.now(tz).strftime("%H:%M:%S %Z"),
         )
+
+    @app.get("/users")
+    @admin_required
+    def users_page():
+        """Все пользователи из базы (когда-либо присылавшие пакет) и время их последнего пакета. Только admin."""
+        now_utc = datetime.now(timezone.utc)
+        fmt_dt = "%Y-%m-%d %H:%M" if current_lang() == "en" else "%d.%m.%Y %H:%M"
+        employee_by_id = {e.id: e.full_name for e in store.list_employees(include_inactive=True, include_hr_only=True)}
+        login_to_emp = store.login_map()
+        rows = []
+        for u in repository.get_all_users_last_seen():
+            age = max(0, int((now_utc - u.last_seen_utc).total_seconds() // 60))
+            emp_id = login_to_emp.get(((u.domain or "").strip().lower(), (u.user or "").strip().lower()))
+            where = (u.office or "") if u.category == "office" else (
+                t("Удалёнка") + (f" · {u.office}" if u.office else "")) if u.category == "remote" else t("Прочая активность")
+            rows.append({
+                "user": f"{u.domain}\\{u.user}" if u.domain else u.user,
+                "employee": employee_by_id.get(emp_id, ""),
+                "host": u.host,
+                "ip": u.source_ip,
+                "where": where,
+                "last": u.last_seen_utc.astimezone(tz).strftime(fmt_dt),
+                "first": u.first_seen_utc.astimezone(tz).strftime(fmt_dt),
+                "last_ts": int(u.last_seen_utc.timestamp()),
+                "age": age,
+                "online": age <= settings.online_threshold_minutes,
+            })
+        return render_template("users.html", rows=rows, settings_tz=settings.timezone,
+                               online_threshold_minutes=settings.online_threshold_minutes)
 
     @app.get("/reports")
     @admin_required

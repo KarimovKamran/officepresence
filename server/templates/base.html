@@ -21,6 +21,7 @@
         <nav>
             {% if session.get('role') == 'admin' %}
             <a href="{{ url_for('dashboard') }}" class="{{ 'active' if request.endpoint == 'dashboard' else '' }}">{{ _('Дашборд') }}</a>
+            <a href="{{ url_for('users_page') }}" class="{{ 'active' if request.endpoint == 'users_page' else '' }}">{{ _('Пользователи') }}</a>
             <a href="{{ url_for('reports_page') }}" class="{{ 'active' if request.endpoint in ('reports_page', 'generate_report_route') else '' }}">{{ _('Отчёты') }}</a>
             {% endif %}
             {% if session.get('role') != 'hr' %}
