@@ -350,3 +350,19 @@ class PresenceRepository:
                 category=category, office=office,
             )
         return sorted(out.values(), key=lambda u: u.last_seen_utc, reverse=True)
+
+    def delete_user_packets(self, domain: str, user: str, last_before_utc: datetime | None = None) -> int | None:
+        """Deletes EVERY packet of one login (exact domain / user as stored). If `last_before_utc` is given, the
+        deletion happens only when the login's newest packet is older than that moment — a login that has started
+        sending again since the page was opened is left alone (returns None). Returns the number of deleted rows
+        (0 = no such login)."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT MAX(received_at_utc) FROM presence_events WHERE domain = ? AND user_name = ?", (domain, user)
+            ).fetchone()
+            if row is None or row[0] is None:
+                return 0
+            if last_before_utc is not None and datetime.fromisoformat(row[0]) >= last_before_utc:
+                return None
+            cur = conn.execute("DELETE FROM presence_events WHERE domain = ? AND user_name = ?", (domain, user))
+            return cur.rowcount

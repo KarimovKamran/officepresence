@@ -446,9 +446,9 @@ table.cal.hr td.mtot, table.cal.hr th.mtot-h { min-width: 46px; }
 /* одинаковые ширины колонок в обеих таблицах страницы «Пользователи» */
 .users-table { table-layout: fixed; width: 100%; }
 .users-table th { white-space: normal; }
-.users-table th:nth-child(1) { width: 11%; }
+.users-table th:nth-child(1) { width: 12%; }
 .users-table th:nth-child(2) { width: 13%; }
-.users-table th:nth-child(3) { width: 12%; }
+.users-table th:nth-child(3) { width: 11%; }
 .users-table th:nth-child(4) { width: 10%; }
 .users-table th:nth-child(5) { width: 10%; }
 .users-table th:nth-child(6) { width: 11%; }
@@ -456,3 +456,11 @@ table.cal.hr td.mtot, table.cal.hr th.mtot-h { min-width: 46px; }
 .users-table th:nth-child(8) { width: 10%; }
 .users-table th:nth-child(9) { width: 11%; }
 .users-table td { overflow: hidden; text-overflow: ellipsis; }
+
+.users-h-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.users-h-row .btn-link { display: inline-block; padding: 8px 16px; border: 1px solid var(--btn-line); color: var(--ink); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; text-decoration: none; background: #fff; }
+.users-h-row .btn-link:hover { background: var(--ink); color: #fff; }
+.users-warn { margin: 0 0 10px; }
+form.u-del { display: inline-block; margin: 0 8px 0 0; vertical-align: middle; }
+table.users-table button.u-del-btn { display: inline-block; box-sizing: border-box; width: 24px; height: 24px; min-width: 0; margin: 0; padding: 0; line-height: 22px; text-align: center; letter-spacing: 0; text-transform: none; font: 400 13px var(--sans); border: 1px solid #c9a98a; border-radius: 0; background: #fff; color: #8a4b12; cursor: pointer; }
+table.users-table button.u-del-btn:hover { background: #b3261e; border-color: #b3261e; color: #fff; opacity: 1; transform: none; }

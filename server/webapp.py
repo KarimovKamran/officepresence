@@ -35,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from flask import (  # noqa: E402
     Flask,
+    make_response,
     abort,
     flash,
     redirect,
@@ -393,10 +394,8 @@ def create_app(settings: Settings | None = None) -> Flask:
             generated_at=datetime.now(tz).strftime("%H:%M:%S %Z"),
         )
 
-    @app.get("/users")
-    @admin_required
-    def users_page():
-        """Все пользователи из базы (когда-либо присылавшие пакет) и время их последнего пакета. Только admin."""
+    def _users_rows() -> list[dict]:
+        """Все логины из базы с последним пакетом (для страницы «Пользователи» и её выгрузки)."""
         now_utc = datetime.now(timezone.utc)
         fmt_dt = "%Y-%m-%d %H:%M" if current_lang() == "en" else "%d.%m.%Y %H:%M"
         employee_by_id = {e.id: e.full_name for e in store.list_employees(include_inactive=True, include_hr_only=True)}
@@ -407,24 +406,99 @@ def create_app(settings: Settings | None = None) -> Flask:
             emp_id = login_to_emp.get(((u.domain or "").strip().lower(), (u.user or "").strip().lower()))
             where = (u.office or "") if u.category == "office" else (
                 t("Удалёнка") + (f" · {u.office}" if u.office else "")) if u.category == "remote" else t("Прочая активность")
+            last_local, first_local = u.last_seen_utc.astimezone(tz), u.first_seen_utc.astimezone(tz)
             rows.append({
+                "domain": u.domain, "login": u.user,
                 "user": f"{u.domain}\\{u.user}" if u.domain else u.user,
                 "employee": employee_by_id.get(emp_id, ""),
                 "host": u.host,
                 "ip": u.source_ip,
                 "where": where,
-                "last": u.last_seen_utc.astimezone(tz).strftime(fmt_dt),
-                "first": u.first_seen_utc.astimezone(tz).strftime(fmt_dt),
+                "last": last_local.strftime(fmt_dt),
+                "first": first_local.strftime(fmt_dt),
+                "last_dt": last_local.replace(tzinfo=None), "first_dt": first_local.replace(tzinfo=None),
                 "last_ts": int(u.last_seen_utc.timestamp()),
                 "age": age,
                 "online": age <= settings.online_threshold_minutes,
             })
+        return rows
+
+    @app.get("/users")
+    @admin_required
+    def users_page():
+        """Все пользователи из базы (когда-либо присылавшие пакет) и время их последнего пакета. Только admin."""
+        rows = _users_rows()
         stale_minutes = _USERS_STALE_DAYS * 1440
         return render_template("users.html", rows=rows, settings_tz=settings.timezone,
                                active_rows=[r for r in rows if r["age"] <= stale_minutes],
                                stale_rows=[r for r in rows if r["age"] > stale_minutes],
                                stale_days=_USERS_STALE_DAYS,
                                online_threshold_minutes=settings.online_threshold_minutes)
+
+    @app.get("/users/stale.xlsx")
+    @admin_required
+    def users_stale_export():
+        """Выгрузка в Excel всех, от кого не было пакетов больше _USERS_STALE_DAYS дней."""
+        from openpyxl import Workbook
+        from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+        from openpyxl.utils import get_column_letter
+
+        stale = [r for r in _users_rows() if r["age"] > _USERS_STALE_DAYS * 1440]
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Не было на связи"
+        ws.cell(row=1, column=1, value=f"Не было на связи больше {_USERS_STALE_DAYS} дн. — на {datetime.now(tz):%d.%m.%Y %H:%M}").font = Font(bold=True, size=13)
+        ws.cell(row=2, column=1, value=f"Время — по {settings.timezone}. Всего логинов: {len(stale)}. Сначала те, кто был позже.").font = Font(italic=True, color="595959")
+        heads = ["Пользователь", "Сотрудник", "Компьютер", "IP", "Где", "Последний пакет", "Не было дней", "Впервые замечен"]
+        thin = Side(style="thin", color="BFBFBF")
+        for c, h in enumerate(heads, 1):
+            cell = ws.cell(row=4, column=c, value=h)
+            cell.font = Font(bold=True, color="FFFFFF"); cell.fill = PatternFill("solid", fgColor="1F3864")
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            cell.border = Border(left=thin, right=thin, top=thin, bottom=thin)
+        for r, row in enumerate(stale, 5):
+            vals = [row["user"], row["employee"], row["host"], row["ip"], row["where"], row["last_dt"], row["age"] // 1440, row["first_dt"]]
+            for c, v in enumerate(vals, 1):
+                cell = ws.cell(row=r, column=c, value=v or None)
+                cell.border = Border(left=thin, right=thin, top=thin, bottom=thin)
+                if c in (6, 8):
+                    cell.number_format = "dd.mm.yyyy hh:mm"
+                if c == 7:
+                    cell.alignment = Alignment(horizontal="center")
+        for c, w in enumerate([26, 28, 20, 16, 20, 18, 13, 18], 1):
+            ws.column_dimensions[get_column_letter(c)].width = w
+        ws.freeze_panes = "A5"
+        ws.auto_filter.ref = f"A4:{get_column_letter(len(heads))}{max(5, 4 + len(stale))}"
+        buf = io.BytesIO()
+        wb.save(buf)
+        store.audit(session.get("username", "?"), "users-export", f"{len(stale)}")
+        resp = make_response(buf.getvalue())
+        resp.headers["Content-Type"] = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        resp.headers["Content-Disposition"] = f'attachment; filename="Users_not_seen_{_USERS_STALE_DAYS}d_{datetime.now(tz):%Y-%m-%d}.xlsx"'
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @app.post("/users/delete-packets")
+    @admin_required
+    def users_delete_packets():
+        """Удаляет ВСЕ пакеты одного логина — только если он действительно не был на связи больше
+        _USERS_STALE_DAYS дней (проверка на сервере: кто успел снова появиться — не удаляется)."""
+        domain = request.form.get("domain", "")
+        login = request.form.get("login", "")
+        if not login:
+            flash(t("Не указан пользователь."))
+            return redirect(url_for("users_page"))
+        shown = f"{domain}\\{login}" if domain else login
+        n = repository.delete_user_packets(
+            domain, login, last_before_utc=datetime.now(timezone.utc) - timedelta(days=_USERS_STALE_DAYS))
+        if n is None:
+            flash(t("Не удалено: {user} присылал пакеты за последние {d} дн.", user=shown, d=_USERS_STALE_DAYS))
+        elif n == 0:
+            flash(t("Пакетов пользователя {user} в базе нет.", user=shown))
+        else:
+            store.audit(session.get("username", "?"), "users-delete-packets", f"{shown}: {n}")
+            flash(t("Удалены все пакеты пользователя {user}: {n}.", user=shown, n=n))
+        return redirect(url_for("users_page"))
 
     @app.get("/reports")
     @admin_required

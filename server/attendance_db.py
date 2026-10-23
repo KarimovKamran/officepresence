@@ -82,6 +82,8 @@ HR_UI_LABELS = {
 
 # Журнал изменений («Логи»): коды действий -> понятные подписи.
 AUDIT_LABELS = {
+    "users-export": "Выгрузка «Не было на связи»",
+    "users-delete-packets": "Удалены пакеты пользователя",
     "absence": "Отметка в календаре",
     "absence-clear": "Отметка снята",
     "late": "Late arrival",

@@ -12,7 +12,7 @@
     <span class="muted small">{{ _('Показано:') }} <b id="u-count">{{ rows|length }}</b> {{ _('из') }} {{ rows|length }}</span>
 </div>
 
-{% macro users_table(items, tid) %}
+{% macro users_table(items, tid, deletable=False) %}
 <table class="data-table users-table" id="{{ tid }}">
     <thead>
         <tr>
@@ -31,7 +31,7 @@
     {% for r in items %}
         <tr data-q="{{ (r.user ~ ' ' ~ r.employee ~ ' ' ~ r.host ~ ' ' ~ r.ip ~ ' ' ~ r.where)|lower }}">
             <td data-v="{{ 1 if r.online else 0 }}">{% if r.online %}<span class="badge badge-online">{{ _('в сети') }}</span>{% else %}<span class="badge badge-offline">{{ _('не на связи') }}</span>{% endif %}</td>
-            <td data-v="{{ r.user|lower }}">{{ r.user }}</td>
+            <td data-v="{{ r.user|lower }}">{% if deletable %}<form method="post" action="{{ url_for('users_delete_packets') }}" class="u-del" data-user="{{ r.user }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="domain" value="{{ r.domain }}"><input type="hidden" name="login" value="{{ r.login }}"><button type="submit" class="u-del-btn" title="{{ _('Удалить все пакеты этого пользователя') }}" aria-label="{{ _('Удалить все пакеты этого пользователя') }}">✕</button></form>{% endif %}{{ r.user }}</td>
             <td data-v="{{ r.employee|lower }}">{{ r.employee or '—' }}</td>
             <td data-v="{{ r.host|lower }}">{{ r.host }}</td>
             <td data-v="{{ r.ip }}">{{ r.ip }}</td>
@@ -56,8 +56,12 @@
 
 {% if stale_rows %}
 <section class="users-section users-stale" id="u-sec-stale">
-    <h2 class="users-h">{{ _('Не было на связи больше {d} дн.', d=stale_days) }} <span class="users-n">(<span class="sec-count">{{ stale_rows|length }}</span>)</span></h2>
-    {{ users_table(stale_rows, 'u-table-stale') }}
+    <div class="users-h-row">
+        <h2 class="users-h">{{ _('Не было на связи больше {d} дн.', d=stale_days) }} <span class="users-n">(<span class="sec-count">{{ stale_rows|length }}</span>)</span></h2>
+        <a class="btn-link" href="{{ url_for('users_stale_export') }}">{{ _('Выгрузить в Excel') }}</a>
+    </div>
+    <p class="muted small users-warn">{{ _('Кнопка ✕ перед логином удаляет из базы ВСЕ пакеты этого пользователя (необратимо; сотрудник и привязка логина остаются). Если логин снова пришлёт пакет, он появится в списке заново.') }}</p>
+    {{ users_table(stale_rows, 'u-table-stale', True) }}
 </section>
 {% endif %}
 {% else %}
@@ -102,6 +106,12 @@
         });
     });
     filter();
+    // удаление пакетов: подтверждение перед отправкой формы
+    Array.prototype.forEach.call(document.querySelectorAll('form.u-del'), function (f) {
+        f.addEventListener('submit', function (ev) {
+            if (!window.confirm(T('Удалить ВСЕ пакеты пользователя {user}? Это нельзя отменить.', { user: f.dataset.user }))) ev.preventDefault();
+        });
+    });
 })();
 </script>
 {% endblock %}
