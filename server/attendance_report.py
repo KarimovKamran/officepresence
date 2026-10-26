@@ -16,7 +16,9 @@ Where each cell comes from
 3. Otherwise, for people flagged "no PC" (drivers…), "Office" on a past working day.
 4. Otherwise the cell stays empty (no information).
 Hours are always real worked hours from heartbeats (office + remote together), whatever the
-status says; they are blank when there were none.
+status says; they are blank when there were none. Reports for OFFICE-LIMITED assistants are built
+without the hours (show_hours=False): the columns are not written at all; only the admin and an
+assistant without an office limit ("All") get them.
 
 % посещения
 -----------
@@ -46,13 +48,20 @@ from openpyxl.worksheet.properties import PageSetupProperties
 from server import report
 from server.attendance_db import ATTENDED_KINDS, REPORT_LABELS, AttendanceStore, Employee, transliterate
 
-def scope_slug(offices: Optional[list[str]], all_offices: list[str]) -> str:
+HOURS_FREE_SUFFIX = "nh"   # file-name marker of the version without the hours column
+
+
+def scope_slug(offices: Optional[list[str]], all_offices: list[str], show_hours: bool = True) -> str:
     """"" for a report covering every office, otherwise an ASCII suffix naming the offices
     (e.g. "moskva", "dubay-gonkong"), so an office-limited assistant's file can never be
     mistaken for (or fetched as) the all-offices one."""
     if offices is None or set(offices) >= set(all_offices):
-        return ""
-    return "-".join(re.sub(r"[^a-z0-9]+", "", transliterate(o)) or "office" for o in offices)
+        slug = ""
+    else:
+        slug = "-".join(re.sub(r"[^a-z0-9]+", "", transliterate(o)) or "office" for o in offices)
+    if not show_hours:                       # a file without the hours can never be mistaken for the full one
+        slug = f"{slug}-{HOURS_FREE_SUFFIX}" if slug else HOURS_FREE_SUFFIX
+    return slug
 
 
 def report_filename(monday: date, slug: str = "") -> str:
@@ -265,8 +274,14 @@ def _style_range(ws, row1: int, col1: int, row2: int, col2: int, **kwargs) -> No
                 setattr(cell, k, v)
 
 
-def build_workbook(data: AttendanceData, generated_on: date, office_labels: Optional[dict[str, str]] = None) -> Workbook:
+def build_workbook(data: AttendanceData, generated_on: date, office_labels: Optional[dict[str, str]] = None,
+                   show_hours: bool = True) -> Workbook:
+    """show_hours=False (office-limited assistants): the "Часы" columns are not written at all — not hidden, absent
+    from the file — so worked hours cannot be recovered from it. Statuses and % посещения are the same."""
     office_labels = office_labels or {}
+    dcols = 2 if show_hours else 1                 # columns per day: status [+ hours]
+    _COL_GAP2 = _COL_DAY0 + 5 * dcols
+    _COL_MONTH = _COL_GAP2 + 1
     wb = Workbook()
     ws = wb.active
     ws.title = "Посещаемость"
@@ -274,8 +289,9 @@ def build_workbook(data: AttendanceData, generated_on: date, office_labels: Opti
 
     widths = {_COL_DEP: 6, _COL_N: 5, _COL_JOB: 30, _COL_NAME: 28, _COL_GAP1: 2, _COL_WEEK: 14, _COL_GAP2: 2, _COL_MONTH: 14}
     for i in range(5):
-        widths[_COL_DAY0 + 2 * i] = 14
-        widths[_COL_DAY0 + 2 * i + 1] = 7
+        widths[_COL_DAY0 + dcols * i] = 14
+        if show_hours:
+            widths[_COL_DAY0 + dcols * i + 1] = 7
     for col, w in widths.items():
         ws.column_dimensions[get_column_letter(col)].width = w
 
@@ -292,7 +308,7 @@ def build_workbook(data: AttendanceData, generated_on: date, office_labels: Opti
         c = ws.cell(row=row, column=_COL_DAY0, value="Текущая неделя")
         c.font = Font(name="Calibri", size=11, bold=True)
         c.alignment = _CENTER
-        ws.merge_cells(start_row=row, start_column=_COL_DAY0, end_row=row, end_column=_COL_DAY0 + 9)
+        ws.merge_cells(start_row=row, start_column=_COL_DAY0, end_row=row, end_column=_COL_DAY0 + 5 * dcols - 1)
         c = ws.cell(row=row, column=_COL_MONTH, value="С нач. месяца")
         c.font = Font(name="Calibri", size=11, bold=True)
         c.alignment = _CENTER
@@ -309,14 +325,15 @@ def build_workbook(data: AttendanceData, generated_on: date, office_labels: Opti
         ws.merge_cells(start_row=h1, start_column=_COL_MONTH, end_row=h2, end_column=_COL_MONTH)
         _style_range(ws, h1, _COL_MONTH, h2, _COL_MONTH, fill=PatternFill("solid", fgColor=_PURPLE), font=_WHITE_BOLD, alignment=_CENTER, border=_BORDER)
         for i, d in enumerate(week_days):
-            col = _COL_DAY0 + 2 * i
+            col = _COL_DAY0 + dcols * i
             ws.cell(row=h1, column=col, value=f"{d:%d/%m/%Y}\n{_DAY_NAMES[i]}")
-            ws.merge_cells(start_row=h1, start_column=col, end_row=h1, end_column=col + 1)
-            _style_range(ws, h1, col, h1, col + 1, fill=PatternFill("solid", fgColor=_BLUE), font=_WHITE_BOLD, alignment=_CENTER, border=_BORDER)
-            for off, label in ((0, "Статус"), (1, "Часы")):
+            if show_hours:
+                ws.merge_cells(start_row=h1, start_column=col, end_row=h1, end_column=col + 1)
+            _style_range(ws, h1, col, h1, col + dcols - 1, fill=PatternFill("solid", fgColor=_BLUE), font=_WHITE_BOLD, alignment=_CENTER, border=_BORDER)
+            for off, label in enumerate(("Статус", "Часы")[:dcols]):
                 ws.cell(row=h2, column=col + off, value=label)
             _style_range(
-                ws, h2, col, h2, col + 1,
+                ws, h2, col, h2, col + dcols - 1,
                 fill=PatternFill("solid", fgColor=_SUBHEAD), font=Font(name="Calibri", size=9, bold=True, color="1F3864"),
                 alignment=_CENTER, border=_BORDER,
             )
@@ -342,19 +359,20 @@ def build_workbook(data: AttendanceData, generated_on: date, office_labels: Opti
                 cell.alignment = Alignment(horizontal="center", vertical="center")
                 cell.border = _BORDER
             for i, day_cell in enumerate(person.cells):
-                col = _COL_DAY0 + 2 * i
+                col = _COL_DAY0 + dcols * i
                 status_cell = ws.cell(row=r, column=col, value=REPORT_LABELS.get(day_cell.status, "") if day_cell.status else "")
                 status_cell.alignment = Alignment(horizontal="center", vertical="center")
                 status_cell.border = _BORDER
                 fill = _STATUS_FILL.get(day_cell.status or "")
                 if fill:
                     status_cell.fill = PatternFill("solid", fgColor=fill)
-                hours_cell = ws.cell(row=r, column=col + 1, value=round(day_cell.hours, 1) if day_cell.hours >= 0.05 else None)
-                hours_cell.number_format = "0.0"
-                hours_cell.alignment = Alignment(horizontal="center", vertical="center")
-                hours_cell.border = _BORDER
-                if fill:
-                    hours_cell.fill = PatternFill("solid", fgColor=fill)
+                if show_hours:
+                    hours_cell = ws.cell(row=r, column=col + 1, value=round(day_cell.hours, 1) if day_cell.hours >= 0.05 else None)
+                    hours_cell.number_format = "0.0"
+                    hours_cell.alignment = Alignment(horizontal="center", vertical="center")
+                    hours_cell.border = _BORDER
+                    if fill:
+                        hours_cell.fill = PatternFill("solid", fgColor=fill)
             r += 1
         last_data = r - 1
         holiday_days = sorted((d, name) for (office, d), name in data.holidays.items() if office == block.office)
@@ -394,7 +412,8 @@ def build_workbook(data: AttendanceData, generated_on: date, office_labels: Opti
     notes = [
         "Статус: ручная отметка ассистента (отпуск, больничный, командировка, удалёнка, офис) важнее данных агента. "
         "Без отметки: Office — если за день набралось не меньше порога часов из офисной сети, Remote — если были пакеты с удалёнки.",
-        "Часы — фактически отработанное время по данным агента (офис + удалёнка вместе), считается по местному времени офиса сотрудника.",
+        *(["Часы — фактически отработанное время по данным агента (офис + удалёнка вместе), считается по местному времени офиса сотрудника."]
+          if show_hours else []),
         "% посещения = доля прошедших рабочих дней (пн–пт), когда сотрудник не на удалёнке (Office, Vacation, Sick, Business trip, New). "
         "Пустая ячейка — нет данных; в прошедшие дни она считается как отсутствие в офисе. "
         "Holiday — праздник офиса: в расчёт процентов не входит.",
@@ -427,6 +446,7 @@ def generate_attendance_report(
     generated_on: date,
     now_utc: Optional[datetime] = None,
     offices: Optional[list[str]] = None,
+    show_hours: bool = True,
 ) -> Path:
     data = compute_attendance(
         store,
@@ -444,9 +464,9 @@ def generate_attendance_report(
         "Дубай": "Посещаемость офиса в Дубае",
         "Гонконг": "Посещаемость офиса в Гонконге",
     }
-    wb = build_workbook(data, generated_on, labels)
+    wb = build_workbook(data, generated_on, labels, show_hours=show_hours)
     folder = Path(output_folder)
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / report_filename(data.monday, scope_slug(offices, office_order))
+    path = folder / report_filename(data.monday, scope_slug(offices, office_order, show_hours))
     wb.save(path)
     return path

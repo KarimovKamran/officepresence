@@ -167,12 +167,18 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             index[key][2].append(e)
         return groups
 
+    def hours_hidden() -> bool:
+        """An office-limited assistant gets attendance reports WITHOUT the worked hours; the admin and an
+        assistant without an office limit ("All") get them."""
+        return scope() is not None
+
     def scope_slug() -> str:
-        return attendance_report.scope_slug(scope(), office_names())
+        return attendance_report.scope_slug(scope(), office_names(), show_hours=not hours_hidden())
 
     def report_file_ok(filename: str) -> bool:
         """Admins and unlimited assistants may fetch any attendance report; an office-limited
-        assistant only the ones generated for exactly their own offices."""
+        assistant only the ones generated for exactly their own offices AND without hours (older files made
+        before this rule, with hours, are not offered to them)."""
         if not _SAFE_ATTENDANCE_FILENAME.match(filename):
             return False
         slug = scope_slug()
@@ -198,6 +204,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             unmapped_count=len(visible_unmapped()),
             without_login_count=len(without_login),
             scope_offices=allowed_offices() if scope() is not None else None,
+            show_hours=not hours_hidden(),
             existing_reports=[r for r in _list_attendance_reports(settings.local_output_folder) if report_file_ok(r["name"])][:20],
         )
 
@@ -222,6 +229,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             output_folder=settings.local_output_folder,
             generated_on=today_local(),
             offices=scope(),
+            show_hours=not hours_hidden(),
         )
         store.audit(current_user(), "attendance-report", Path(path).name)
         return send_file(path, as_attachment=True, download_name=Path(path).name)

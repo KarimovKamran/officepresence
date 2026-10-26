@@ -377,4 +377,5 @@ EN = {
     'Удалены все пакеты пользователя {user}: {n}.': 'All packets of {user} deleted: {n}.',
     'Выгрузка «Не было на связи»': 'Export “Not seen”',
     'Удалены пакеты пользователя': 'User packets deleted',
+    'Таблица по офисам за неделю (пн–пт): статус по каждому дню, % посещения за неделю и с начала месяца. Скачивается как .xlsx.': 'A table by office for the week (Mon–Fri): the status for each day, attendance % for the week and month to date. Downloads as .xlsx.',
 }
