@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-header">
     <h1>{{ emp.full_name }}</h1>
-    <p><a href="{{ url_for('employees_page') }}">{{ _('← К списку сотрудников') }}</a></p>
+    <p><a href="{{ url_for('employees_page') }}">{{ _('← К списку сотрудников') }}</a>{% if can_hr_only %} · <a href="{{ url_for('hr_employee_edit', employee_id=emp.id) }}">{{ _('Отпуск: доп. дни, перенос и счётчики (HR)') }}</a>{% endif %}</p>
 </div>
 
 <form method="post" class="stack-form">

@@ -39,6 +39,7 @@
     <button type="button" class="pal kind-training-btn" data-kind="training" title="{{ _('Обучение с указанием времени «с — по»: нигде не учитывается, только передаётся по API') }}">{{ _('Обучение') }}</button>
     <button type="button" class="pal kind-holiday" data-kind="holiday" title="{{ _('Отмечается в строках «Праздники» вверху таблицы') }}">{{ _('Праздник офиса') }}</button>
     <button type="button" class="pal pal-clear" data-kind="clear">{{ _('Очистить') }}</button>
+    <span class="chip-static kind-vplan" title="{{ _('Ставит HR в своём календаре: отпуск запланирован сотрудником или на рассмотрении партнёров. Здесь только отображается.') }}">{{ kind_labels['vplan'] }}</span>
     <span class="muted" id="pal-hint">{{ _('Тип не выбран — можно выделять дни и нажимать правую кнопку') }}</span>
 </div>
 <div class="palette palette-2">
@@ -557,7 +558,7 @@
                 done = function () { cells.forEach(function (c) { setModel(D.late, id, days[+c.dataset.i], act === 'late' ? reason : null); repaint(c); }); };
             } else {
                 url = D.urls.set; body = { employee_id: +id, start: start, end: end, kind: act };
-                done = function () { cells.forEach(function (c) { setModel(D.marks, id, days[+c.dataset.i], act === 'clear' ? null : act); repaint(c); }); };
+                done = function () { cells.forEach(function (c) { var dd = days[+c.dataset.i]; if (act === 'vacation' && (D.marks[id] || {})[dd] === 'vplan') return; /* HR's planned vacation stays as it is (server) */ setModel(D.marks, id, dd, act === 'clear' ? null : act); repaint(c); }); };
             }
         }
         status.textContent = T('Сохраняю…');

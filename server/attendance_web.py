@@ -53,8 +53,8 @@ _MONTHS_RU = [
     "январь", "февраль", "март", "апрель", "май", "июнь",
     "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь",
 ]
-_KIND_SHORT = {"office": "О", "remote": "У", "vacation": "Отп", "sick": "Б", "trip": "К", "new": "Н"}
-_KIND_SHORT_EN = {"office": "Of", "remote": "R", "vacation": "Vac", "sick": "S", "trip": "T", "new": "N"}
+_KIND_SHORT = {"office": "О", "remote": "У", "vacation": "Отп", "vplan": "Отп*", "sick": "Б", "trip": "К", "new": "Н"}
+_KIND_SHORT_EN = {"office": "Of", "remote": "R", "vacation": "Vac", "vplan": "Vac*", "sick": "S", "trip": "T", "new": "N"}
 
 
 def _parse_date(value: str | None) -> date | None:
@@ -281,6 +281,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             all_employees=active,
             is_empty=not employees,
             can_seed=scope() is None,
+            can_hr_fields=is_admin(),
         )
 
     def _redirect_employees():
@@ -510,7 +511,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         employees = by_department([e for e in sorted_employees() if not office_filter or e.office == office_filter])
         ids = {e.id for e in employees}
         marks: dict[str, dict[str, str]] = {}
-        for (emp_id, d), kind in store.get_absences(first_day, last_day).items():
+        for (emp_id, d), kind in store.get_absences(first_day, last_day, plan=True).items():
             if emp_id in ids:
                 marks.setdefault(str(emp_id), {})[d.isoformat()] = kind
         late: dict[str, dict[str, str]] = {}

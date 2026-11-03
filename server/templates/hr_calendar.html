@@ -5,7 +5,7 @@
 {% block content %}
 <div class="page-header">
     <h1>{{ _('HR-календарь отпусков') }}</h1>
-    <p class="muted">{{ _('Год целиком, как в Excel-таблице отпусков: строка на человека, код в каждом дне, «Дней взято» и «Дней до конца года» у имени, итог после каждого месяца. Правая кнопка мыши по дню (или по дням, выделенным протяжкой) открывает меню статусов; можно выбрать статус в палитре и кликать или протягивать по дням.') }}</p>
+    <p class="muted">{{ _('Год целиком, как в Excel-таблице отпусков: строка на человека, код в каждом дне, счётчики отпуска у имени, итог после каждого месяца. Правая кнопка мыши по дню (или по дням, выделенным протяжкой) открывает меню статусов и примечаний; можно выбрать статус в палитре и кликать или протягивать по дням.') }}</p>
 </div>
 
 <div class="cal-nav">
@@ -21,10 +21,26 @@
             {% for o in offices %}<option value="{{ o }}">{{ o }}</option>{% endfor %}
         </select>
         <input type="search" id="hr-search" class="hol-name" placeholder="{{ _('Поиск по имени') }}" autocomplete="off">
-        <label>{{ _('Остаток отпуска на дату') }} <input type="date" id="hr-asof"></label>
+        <label title="{{ _('Пусто — остаток считается с учётом всех отметок рабочего года, в том числе будущих (план и на рассмотрении). С датой — только отметки до этой даты включительно.') }}">{{ _('Остаток отпуска на дату') }} <input type="date" id="hr-asof"></label>
         <a class="nav-btn" href="{{ url_for('hr_export', year=year) }}">{{ _('Скачать Excel') }}</a>
         <button type="button" class="nav-btn" id="sum-open">{{ _('Сводка (Word)') }}</button>
     </div>
+</div>
+
+<div class="hr-filters" id="hr-filters">
+    <div class="xl">
+        <button type="button" class="nav-btn" id="f-emp-btn">{{ _('Сотрудники') }}: <span id="f-emp-n">{{ _('все') }}</span> ▾</button>
+        <div class="xl-pop" id="f-emp-pop" hidden>
+            <input type="search" id="f-emp-q" placeholder="{{ _('Поиск') }}" autocomplete="off">
+            <div class="xl-all"><label class="check"><input type="checkbox" id="f-emp-all" checked> {{ _('(Выделить все)') }}</label></div>
+            <div class="xl-list" id="f-emp-list"></div>
+        </div>
+    </div>
+    <label>{{ _('Период: с') }} <input type="date" id="f-from"></label>
+    <label>{{ _('по') }} <input type="date" id="f-to"></label>
+    <label class="check"><input type="checkbox" id="f-only"> {{ _('Только с отметками в периоде') }}</label>
+    <button type="button" class="nav-btn" id="f-reset">{{ _('Сбросить фильтры') }}</button>
+    <span class="muted" id="f-info"></span>
 </div>
 
 <div class="palette" id="palette">
@@ -46,7 +62,23 @@
     <button type="button" class="ctx-item hk-holiday" data-act="holiday"><b>B</b> <span id="ctx-hol-label"></span></button>
     <button type="button" class="ctx-item" data-act="holiday-clear">{{ _('Снять праздничный день') }}</button>
     <div class="ctx-sep"></div>
+    <button type="button" class="ctx-item" data-act="note">{{ _('Примечание…') }}</button>
     <button type="button" class="ctx-item" data-act="clear">{{ _('Очистить отметку') }}</button>
+</div>
+
+<div class="modal-back" id="note-modal" hidden>
+    <form class="modal" id="note-form" autocomplete="off">
+        <h3>{{ _('Примечание') }}</h3>
+        <p class="muted" id="note-title"></p>
+        <textarea id="note-text" maxlength="300" rows="4" placeholder="{{ _('Например: по семейным обстоятельствам / согласовано с партнёром') }}"></textarea>
+        <p class="modal-err" id="note-err"></p>
+        <div class="modal-actions">
+            <button type="submit" class="nav-btn nav-today">{{ _('Сохранить') }}</button>
+            <button type="button" class="nav-btn" id="note-delete">{{ _('Удалить примечание') }}</button>
+            <button type="button" class="nav-btn" id="note-cancel">{{ _('Отмена') }}</button>
+        </div>
+        <p class="muted small">{{ _('Примечание ставится на отмеченные дни выбранного периода (отпуск, удалёнка и др.) и видно как подсказка; в Excel выгружается комментарием к ячейке.') }}</p>
+    </form>
 </div>
 
 <div class="modal-back" id="sum-modal" hidden>
@@ -75,7 +107,7 @@
             <button type="submit" class="nav-btn nav-today">{{ _('Скачать') }}</button>
             <button type="button" class="nav-btn" id="sum-cancel">{{ _('Отмена') }}</button>
         </div>
-        <p class="muted small">{{ _('Отпуск = V, PV, SL и UL. Больничные в сводку не попадают.') }}</p>
+        <p class="muted small">{{ _('Отпуск = V, PV, TD, SL и UL. Больничные в сводку не попадают.') }}</p>
     </form>
 </div>
 
@@ -86,11 +118,11 @@
         <tr><td>{{ kind_labels['holiday'] }}</td><td><span class="hk-holiday hr-chip">B</span></td><td>{{ _('Праздник офиса (тот же, что в календаре ассистентов)') }}</td></tr>
         {% for k in palette %}
         <tr><td>{{ kind_labels[k] }}</td><td><span class="hk-{{ k }} hr-chip">{{ codes[k] }}</span></td>
-            <td>{% if k in ('vacation', 'sick', 'remote', 'trip') %}{{ _('Тот же статус (общий)') }}{% else %}{{ _('Как «Отпуск» (отдельного статуса у ассистентов нет)') }}{% endif %}</td></tr>
+            <td>{% if k in ('vacation', 'sick', 'remote', 'trip') %}{{ _('Тот же статус (общий)') }}{% elif k in ('pv', 'pvw') %}{{ _('Отдельная отметка «Отпуск: план / на согласовании» в календарях ассистентов и публичном (в отчётах — как «Отпуск»)') }}{% elif k == 'sk' %}{{ _('Как «Больничный»') }}{% else %}{{ _('Как «Отпуск» (отдельного статуса у ассистентов нет)') }}{% endif %}</td></tr>
         {% endfor %}
     </tbody>
 </table>
-<p class="muted small">{{ _('«Дней взято» — число дней V за год (календарные дни, как в Excel). «Итого» месяца — V плюс запланированные PV. При отметке отпуска (V, PV) праздничные дни офиса внутри периода пропускаются.') }}</p>
+<p class="muted small">{{ _('Рабочий год отпуска считается от даты приёма («Работает с» в карточке сотрудника; без неё — календарный год). «Положено» — по формуле офиса (норма + дополнительные дни + перенос); «Взято» — V, «План» — PV и TD; «Остаток» = положено − взято − план. Дни отпуска календарные. SK — 10 дней в календарном году, учебный отпуск — 0,83 дня за полный месяц работы в году (оба с 01.01 заново, считаются рабочие дни). «Итого» месяца — V, PV и TD. При отметке отпуска (V, PV, TD) праздничные дни офиса внутри периода пропускаются.') }}</p>
 
 <script type="application/json" id="hr-data">{{ data|tojson }}</script>
 <script>
@@ -108,74 +140,83 @@
     function msOf(iso) { return Date.parse(iso + 'T00:00:00Z'); }
     function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
     function dm(iso) { return iso.slice(8, 10) + '.' + iso.slice(5, 7); }
+    function dmy(iso) { return iso.slice(8, 10) + '.' + iso.slice(5, 7) + '.' + iso.slice(0, 4); }
+    function fmt(x) { return x === null || x === undefined ? '' : String(+(+x).toFixed(2)); }
 
     var t0 = msOf(Y + '-01-01'), N = Math.round((msOf(Y + '-12-31') - t0) / DAY) + 1;
     var days = [], dows = [], months = [];
     for (var i = 0; i < N; i++) { days.push(isoOf(t0 + i * DAY)); var dd = new Date(t0 + i * DAY); dows.push(dd.getUTCDay()); months.push(dd.getUTCMonth()); }
     var emps = {}; D.employees.forEach(function (e) { emps[e.id] = e; });
-    var NCOLS = 5 + N + 12;
-    var HR_VIS = {}; D.palette.forEach(function (k) { HR_VIS[k] = 1; });
+    var NPRE = 9;                      // columns before the days: name, 4 counters, office, position, SK, study leave
+    var lo = 0, hi = N - 1;            // days on screen (the period filter)
+    var F = { all: true, emps: {}, only: false };
 
-    // ------------------------------------------------------------ counting (same rule as the Excel sheet)
-    function stats(e) {
-        var m = D.marks[e.id] || {}, hs = D.holidays[e.office] || {};
-        var taken = 0, perMonth = []; for (var k = 0; k < 12; k++) perMonth.push(0);
-        for (var i = 0; i < N; i++) {
-            var kind = m[days[i]]; if (!kind) continue;
-            if (kind === 'vacation') { taken++; perMonth[months[i]]++; }
-            else if (kind === 'pv' || kind === 'pvw') perMonth[months[i]]++;
-        }
-        return { taken: taken, perMonth: perMonth };
+    // ------------------------------------------------------------ counting
+    function monthTotals(e) {
+        var m = D.marks[e.id] || {}, per = []; for (var k = 0; k < 12; k++) per.push(0);
+        for (var i = 0; i < N; i++) { var kind = m[days[i]]; if (kind === 'vacation' || kind === 'pv' || kind === 'pvw') per[months[i]]++; }
+        return per;
     }
-    function asofText() { return D.asof ? ' (' + T('на {date}', { date: D.asof.slice(8, 10) + '/' + D.asof.slice(5, 7) + '/' + D.asof.slice(0, 4) }) + ')' : ''; }
+    function asofText() { return D.asof ? ' (' + T('на {date}', { date: D.asof.slice(8, 10) + '/' + D.asof.slice(5, 7) + '/' + D.asof.slice(0, 4) }) + ')' : ' (' + T('с учётом плана') + ')'; }
 
     // ------------------------------------------------------------ rendering
-    function cellHtml(e, i, m, hs) {
+    function cellHtml(e, i, m, hs, nt) {
         var day = days[i], kind = m[day], cls = 'cell', text = '', we = dows[i] === 0 || dows[i] === 6;
         if (we) cls += ' weekend';
         if (day === D.today) cls += ' today';
-        if (kind) { cls += ' hk-' + kind; text = D.codes[kind]; }
+        if (kind) { cls += ' hk-' + kind; text = D.codes[kind]; if (nt[day]) cls += ' has-note'; }
         else if (hs[day] !== undefined) { cls += ' hk-holiday'; text = 'B'; }
         return '<td class="' + cls + '" data-i="' + i + '">' + text + '</td>';
     }
     function rowHtml(e) {
-        var m = D.marks[e.id] || {}, hs = D.holidays[e.office] || {}, st = stats(e);
-        var bal = D.balances[e.id];
+        var m = D.marks[e.id] || {}, hs = D.holidays[e.office] || {}, nt = D.notes[e.id] || {}, per = monthTotals(e);
+        var c = D.counters[e.id] || { ent: 0, v: 0, pv: 0, td: 0, rest: 0, sk: 0, sk_limit: 0, sk_left: 0, sl_accr: 0, sl: 0, sl_left: 0, ys: '', ye: '', hire: false };
+        var period = T('Рабочий год {a} – {b}', { a: dmy(c.ys), b: dmy(c.ye) }) + (c.hire ? '' : ' · ' + T('нет даты приёма — календарный год'));
         var h = ['<tr data-emp="' + e.id + '" data-office="' + esc(e.office) + '" data-name="' + esc(e.name.toLowerCase()) + '">',
             '<td class="name-col" title="' + esc(e.job || '') + '">' + esc(e.name) + (e.hr ? ' <span class="hr-badge">HR</span>' : '') + '</td>',
-            '<td class="c-taken">' + st.taken + '</td>',
-            '<td class="c-left"><input type="number" class="bal" value="' + (bal === null || bal === undefined ? '' : bal) + '" min="-366" max="366" aria-label="' + esc(T('Дней до конца года')) + '"></td>',
+            '<td class="c-ent" title="' + esc(period) + '">' + fmt(c.ent) + '</td>',
+            '<td class="c-used" title="V">' + c.v + '</td>',
+            '<td class="c-plan" title="PV ' + c.pv + ' · TD ' + c.td + '">' + (c.pv + c.td) + '</td>',
+            '<td class="c-rest' + (c.rest < 0 ? ' neg' : '') + '" title="' + esc(period) + '">' + fmt(c.rest) + '</td>',
             '<td class="c-info">' + esc(e.office + (e.dep ? ' · ' + e.dep : '')) + '</td>',
-            '<td class="c-info c-pos">' + esc(e.job || '') + '</td>'];
+            '<td class="c-info c-pos">' + esc(e.job || '') + '</td>',
+            '<td class="c-sk' + (c.sk_left < 0 ? ' neg' : '') + '" title="' + esc(T('SK (без больничного листа): использовано / в году')) + '">' + c.sk + ' / ' + fmt(c.sk_limit) + '</td>',
+            '<td class="c-sl' + (c.sl_left < 0 ? ' neg' : '') + '" title="' + esc(T('Учебный отпуск: начислено {a}, использовано {b}', { a: fmt(c.sl_accr), b: c.sl })) + '">' + fmt(c.sl_left) + '</td>'];
         var i = 0;
         for (var mo = 0; mo < 12; mo++) {
-            while (i < N && months[i] === mo) { h.push(cellHtml(e, i, m, hs)); i++; }
-            h.push('<td class="mtot" data-m="' + mo + '">' + (st.perMonth[mo] || '') + '</td>');
+            var any = false;
+            while (i < N && months[i] === mo) { if (i >= lo && i <= hi) { h.push(cellHtml(e, i, m, hs, nt)); any = true; } i++; }
+            if (any) h.push('<td class="mtot" data-m="' + mo + '">' + (per[mo] || '') + '</td>');
         }
         h.push('</tr>');
         return h.join('');
     }
     function build() {
+        var span = [], mo, i, k;
+        for (mo = 0; mo < 12; mo++) { var n = 0; for (i = lo; i <= hi; i++) if (months[i] === mo) n++; span.push(n); }
         var h = ['<thead><tr class="r-month"><th class="name-col" rowspan="2">' + T('Сотрудник') + '</th>',
-            '<th class="c-taken" rowspan="2">' + T('Дней взято в {year}', { year: Y }) + '</th>',
-            '<th class="c-left" rowspan="2"><span>' + T('Дней до конца года') + '</span><span class="asof" id="asof-txt">' + asofText() + '</span></th>',
-            '<th class="c-info" rowspan="2">' + T('Офис · отдел') + '</th><th class="c-info c-pos" rowspan="2">' + T('Должность') + '</th>'];
-        var span = [];
-        for (var mo = 0; mo < 12; mo++) { var n = 0; for (var i = 0; i < N; i++) if (months[i] === mo) n++; span.push(n); }
-        for (mo = 0; mo < 12; mo++) h.push('<th class="month" colspan="' + (span[mo] + 1) + '"><span class="m-label">' + MONTHS[mo] + ' ' + Y + '</span></th>');
+            '<th class="c-ent" rowspan="2" title="' + esc(T('Дней отпуска положено в рабочем году')) + '">' + T('Положено') + '</th>',
+            '<th class="c-used" rowspan="2" title="V">' + T('Взято') + '</th>',
+            '<th class="c-plan" rowspan="2" title="PV + TD">' + T('План') + '</th>',
+            '<th class="c-rest" rowspan="2"><span>' + T('Остаток') + '</span><span class="asof" id="asof-txt">' + asofText() + '</span></th>',
+            '<th class="c-info" rowspan="2">' + T('Офис · отдел') + '</th><th class="c-info c-pos" rowspan="2">' + T('Должность') + '</th>',
+            '<th class="c-sk" rowspan="2" title="' + esc(T('SK (без больничного листа): использовано / в году')) + '">SK</th>',
+            '<th class="c-sl" rowspan="2" title="' + esc(T('Учебный отпуск: остаток')) + '">' + T('Учебный') + '</th>'];
+        for (mo = 0; mo < 12; mo++) if (span[mo]) h.push('<th class="month" colspan="' + (span[mo] + 1) + '"><span class="m-label">' + MONTHS[mo] + ' ' + Y + '</span></th>');
         h.push('</tr><tr class="r-day">');
-        var j = 0;
         for (mo = 0; mo < 12; mo++) {
-            for (var k = 0; k < span[mo]; k++, j++) {
-                var we = dows[j] === 0 || dows[j] === 6;
-                h.push('<th class="day' + (days[j] === D.today ? ' today' : '') + (we ? ' weekend' : '') + '" data-i="' + j + '">' + (+days[j].slice(8)) + '<br><span class="dow">' + DOW[dows[j]] + '</span></th>');
+            if (!span[mo]) continue;
+            for (i = lo; i <= hi; i++) {
+                if (months[i] !== mo) continue;
+                var we = dows[i] === 0 || dows[i] === 6;
+                h.push('<th class="day' + (days[i] === D.today ? ' today' : '') + (we ? ' weekend' : '') + '" data-i="' + i + '">' + (+days[i].slice(8)) + '<br><span class="dow">' + DOW[dows[i]] + '</span></th>');
             }
             h.push('<th class="day mtot-h">' + T('Итого') + '</th>');
         }
         h.push('</tr></thead><tbody>');
-        var lastOffice = null;
+        var ncols = NPRE + (hi - lo + 1) + span.filter(function (x) { return x; }).length, lastOffice = null;
         D.employees.forEach(function (e) {
-            if (e.office !== lastOffice) { lastOffice = e.office; h.push('<tr class="office-row" data-office="' + esc(e.office) + '"><td colspan="' + NCOLS + '"><span class="office-label">' + esc(e.office) + '</span></td></tr>'); }
+            if (e.office !== lastOffice) { lastOffice = e.office; h.push('<tr class="office-row" data-office="' + esc(e.office) + '"><td colspan="' + ncols + '"><span class="office-label">' + esc(e.office) + '</span></td></tr>'); }
             h.push(rowHtml(e));
         });
         h.push('</tbody>');
@@ -187,18 +228,81 @@
         var hidden = tr.hidden, tmp = document.createElement('tbody'); tmp.innerHTML = rowHtml(emps[id]);
         var nr = tmp.firstChild; nr.hidden = hidden; tr.parentNode.replaceChild(nr, tr);
     }
-    function rerowOffice(office) { D.employees.forEach(function (e) { if (e.office === office) rerow(e.id); }); }
+    function rerowAll() { D.employees.forEach(function (e) { rerow(e.id); }); applyFilter(); paintSel(); }
 
+    // ------------------------------------------------------------ filters (office, name, employees, period)
+    function hasMarksInPeriod(e) {
+        var m = D.marks[e.id] || {};
+        for (var i = lo; i <= hi; i++) if (m[days[i]]) return true;
+        return false;
+    }
     function applyFilter() {
         var off = document.getElementById('hr-office').value, q = document.getElementById('hr-search').value.trim().toLowerCase().replace(/ё/g, 'е');
-        var words = q.split(/\s+/).filter(Boolean), shown = {};
+        var words = q.split(/\s+/).filter(Boolean), shown = {}, n = 0;
         table.querySelectorAll('tbody tr[data-emp]').forEach(function (tr) {
-            var name = tr.dataset.name.replace(/ё/g, 'е');
-            var ok = (!off || tr.dataset.office === off) && words.every(function (w) { return name.indexOf(w) >= 0; });
-            tr.hidden = !ok; if (ok) shown[tr.dataset.office] = 1;
+            var name = tr.dataset.name.replace(/ё/g, 'е'), id = +tr.dataset.emp;
+            var ok = (!off || tr.dataset.office === off) && words.every(function (w) { return name.indexOf(w) >= 0; }) &&
+                (F.all || F.emps[id]) && (!F.only || hasMarksInPeriod(emps[id]));
+            tr.hidden = !ok; if (ok) { shown[tr.dataset.office] = 1; n++; }
         });
         table.querySelectorAll('tr.office-row').forEach(function (tr) { tr.hidden = !shown[tr.dataset.office]; });
+        document.getElementById('f-info').textContent = (!F.all || F.only || lo > 0 || hi < N - 1) ? T('Показано сотрудников: {n}', { n: n }) : '';
     }
+    var fEmpPop = document.getElementById('f-emp-pop'), fList = document.getElementById('f-emp-list'), fAll = document.getElementById('f-emp-all'), fQ = document.getElementById('f-emp-q');
+    function buildEmpList() {
+        fList.innerHTML = D.employees.map(function (e) {
+            return '<label class="check" data-name="' + esc(e.name.toLowerCase().replace(/ё/g, 'е')) + '"><input type="checkbox" data-id="' + e.id + '" checked> ' + esc(e.name) + '</label>';
+        }).join('');
+    }
+    function empLabel() {
+        var on = D.employees.filter(function (e) { return F.all || F.emps[e.id]; }).length;
+        document.getElementById('f-emp-n').textContent = on === D.employees.length ? T('все') : on + ' / ' + D.employees.length;
+    }
+    function syncEmpChecks() {
+        var boxes = fList.querySelectorAll('input[data-id]'), on = 0, vis = 0, visOn = 0;
+        boxes.forEach(function (b) { var chk = F.all || !!F.emps[+b.dataset.id]; b.checked = chk; if (chk) on++; if (!b.parentNode.hidden) { vis++; if (chk) visOn++; } });
+        fAll.checked = vis > 0 && visOn === vis; fAll.indeterminate = visOn > 0 && visOn < vis;
+        F.all = on === boxes.length; if (F.all) F.emps = {};
+        empLabel();
+    }
+    function readEmpChecks() {
+        F.emps = {}; fList.querySelectorAll('input[data-id]').forEach(function (b) { if (b.checked) F.emps[+b.dataset.id] = true; });
+        F.all = D.employees.every(function (e) { return F.emps[e.id]; });
+        empLabel(); applyFilter();
+    }
+    document.getElementById('f-emp-btn').addEventListener('click', function (ev) { ev.stopPropagation(); fEmpPop.hidden = !fEmpPop.hidden; if (!fEmpPop.hidden) { fQ.value = ''; fQ.dispatchEvent(new Event('input')); fQ.focus(); } });
+    fEmpPop.addEventListener('click', function (ev) { ev.stopPropagation(); });
+    document.addEventListener('click', function () { fEmpPop.hidden = true; });
+    fQ.addEventListener('input', function () {
+        var q = fQ.value.trim().toLowerCase().replace(/ё/g, 'е');
+        fList.querySelectorAll('label').forEach(function (l) { l.hidden = !!q && l.dataset.name.indexOf(q) < 0; });
+        syncEmpChecks();
+    });
+    fList.addEventListener('change', function () { readEmpChecks(); syncEmpChecks(); });
+    fAll.addEventListener('change', function () {
+        var on = fAll.checked;
+        fList.querySelectorAll('label').forEach(function (l) { if (!l.hidden) l.querySelector('input').checked = on; });
+        readEmpChecks(); syncEmpChecks();
+    });
+    var fFrom = document.getElementById('f-from'), fTo = document.getElementById('f-to');
+    function applyPeriod() {
+        var a = fFrom.value, b = fTo.value, info = document.getElementById('f-info');
+        var nlo = 0, nhi = N - 1;
+        if ((a && b && b < a) || (a && a > days[N - 1]) || (b && b < days[0])) {
+            info.textContent = T('Период вне года {year} или дата «по» раньше даты «с»', { year: Y }); return;
+        }
+        if (a && a > days[0]) nlo = Math.round((msOf(a) - t0) / DAY);
+        if (b && b < days[N - 1]) nhi = Math.round((msOf(b) - t0) / DAY);
+        lo = nlo; hi = nhi; sel = null; build();
+    }
+    fFrom.addEventListener('change', applyPeriod); fTo.addEventListener('change', applyPeriod);
+    document.getElementById('f-only').addEventListener('change', function () { F.only = this.checked; applyFilter(); });
+    document.getElementById('f-reset').addEventListener('click', function () {
+        F.all = true; F.emps = {}; F.only = false; fFrom.value = ''; fTo.value = ''; document.getElementById('f-only').checked = false;
+        document.getElementById('hr-office').value = ''; document.getElementById('hr-search').value = '';
+        fQ.value = ''; fQ.dispatchEvent(new Event('input'));
+        lo = 0; hi = N - 1; sel = null; build(); syncEmpChecks();
+    });
 
     // ------------------------------------------------------------ selection, brush, menu
     var brush = null, sel = null, dragging = false;
@@ -215,6 +319,15 @@
         return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify(body) })
             .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'HTTP ' + r.status }; }); });
     }
+    function refreshCounters(id) {
+        fetch(D.urls.counters + '?year=' + Y + (id ? '&employee_id=' + id : ''), { headers: { 'X-CSRF-Token': csrf } })
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+                if (!res || !res.ok) return;
+                Object.keys(res.counters).forEach(function (k) { D.counters[k] = res.counters[k]; });
+                if (id) { rerow(id); paintSel(); } else rerowAll();
+            });
+    }
     function setBrush(kind) {
         brush = kind;
         document.querySelectorAll('#palette .pal').forEach(function (b) { b.classList.toggle('on', b.dataset.kind === kind); });
@@ -230,20 +343,48 @@
                 if (!res.ok) { say(res.error || 'Error', true); return; }
                 var hs = D.holidays[e.office] = D.holidays[e.office] || {};
                 for (var i = r[0]; i <= r[1]; i++) { if (kind === 'holiday') hs[days[i]] = hs[days[i]] || ''; else delete hs[days[i]]; }
-                rerowOffice(e.office); applyFilter(); paintSel();
+                D.employees.forEach(function (x) { if (x.office === e.office) rerow(x.id); }); applyFilter(); paintSel();
+                refreshCounters();
                 say(T('Сохранено: {n} дн. ({what}).', { n: n, what: T('{label} для офиса {office}', { label: D.labels.holiday, office: e.office }) }));
             });
             return;
         }
         post(D.urls.set, { employee_id: e.id, start: a, end: b, kind: kind }).then(function (res) {
             if (!res.ok) { say(res.error || 'Error', true); return; }
-            var m = D.marks[e.id] = D.marks[e.id] || {};
+            var m = D.marks[e.id] = D.marks[e.id] || {}, nt = D.notes[e.id] || {};
             var hs = D.holidays[e.office] || {}, skipHol = (kind === 'vacation' || kind === 'pv' || kind === 'pvw');
-            for (var i = r[0]; i <= r[1]; i++) { if (kind === 'clear') delete m[days[i]]; else if (!(skipHol && hs[days[i]] !== undefined)) m[days[i]] = kind; }
-            rerow(e.id); paintSel();
+            for (var i = r[0]; i <= r[1]; i++) {
+                if (kind === 'clear') { delete m[days[i]]; delete nt[days[i]]; }
+                else if (!(skipHol && hs[days[i]] !== undefined)) m[days[i]] = kind;
+            }
+            rerow(e.id); paintSel(); refreshCounters(e.id);
             say(T('Сохранено: {n} дн. ({what}).', { n: n, what: kind === 'clear' ? T('очищено') : D.labels[kind] }));
         });
     }
+
+    // ------------------------------------------------------------ notes
+    var noteModal = document.getElementById('note-modal'), noteText = document.getElementById('note-text'), noteErr = document.getElementById('note-err');
+    function openNote() {
+        if (!sel) return;
+        var e = emps[sel.emp], r = range(), nt = D.notes[e.id] || {}, m = D.marks[e.id] || {}, cur = '', marked = 0;
+        for (var i = r[0]; i <= r[1]; i++) { if (m[days[i]]) marked++; if (!cur && nt[days[i]]) cur = nt[days[i]]; }
+        document.getElementById('note-title').textContent = e.name + ' · ' + dm(days[r[0]]) + (r[1] > r[0] ? ' – ' + dm(days[r[1]]) : '') + ' (' + marked + ' ' + T('отмеч. дн.') + ')';
+        noteText.value = cur; noteErr.textContent = ''; noteModal.hidden = false; noteText.focus();
+    }
+    function saveNote(text) {
+        var e = emps[sel.emp], r = range();
+        post(D.urls.note, { employee_id: e.id, start: days[r[0]], end: days[r[1]], note: text }).then(function (res) {
+            if (!res.ok) { noteErr.textContent = res.error || 'Error'; return; }
+            var m = D.marks[e.id] || {}, nt = D.notes[e.id] = D.notes[e.id] || {};
+            for (var i = r[0]; i <= r[1]; i++) { if (!m[days[i]]) continue; if (text.trim()) nt[days[i]] = text.trim().replace(/\s+/g, ' '); else delete nt[days[i]]; }
+            noteModal.hidden = true; rerow(e.id); paintSel(); say(T('Сохранено.'));
+        });
+    }
+    document.getElementById('note-form').addEventListener('submit', function (ev) { ev.preventDefault(); saveNote(noteText.value); });
+    document.getElementById('note-delete').addEventListener('click', function () { saveNote(''); });
+    document.getElementById('note-cancel').addEventListener('click', function () { noteModal.hidden = true; });
+    noteModal.addEventListener('mousedown', function (ev) { if (ev.target === noteModal) noteModal.hidden = true; });
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') noteModal.hidden = true; });
 
     table.addEventListener('mousedown', function (ev) {
         if (ev.button !== 0) return;
@@ -253,8 +394,8 @@
     });
     table.addEventListener('mouseover', function (ev) {
         var td = ev.target.closest('td.cell');
-        if (td && !td.title) { var tr = td.parentNode, e = emps[tr.dataset.emp], i = +td.dataset.i, k = (D.marks[e.id] || {})[days[i]], hs = (D.holidays[e.office] || {})[days[i]];
-            var parts = [e.name + ' · ' + dm(days[i])]; if (hs !== undefined) parts.push(D.labels.holiday + (hs ? ': ' + hs : '')); if (k) parts.push(D.labels[k]); td.title = parts.join(' — '); }
+        if (td && !td.title) { var tr = td.parentNode, e = emps[tr.dataset.emp], i = +td.dataset.i, k = (D.marks[e.id] || {})[days[i]], hs = (D.holidays[e.office] || {})[days[i]], nt = (D.notes[e.id] || {})[days[i]];
+            var parts = [e.name + ' · ' + dm(days[i])]; if (hs !== undefined) parts.push(D.labels.holiday + (hs ? ': ' + hs : '')); if (k) parts.push(D.labels[k]); if (k && nt) parts.push(T('Примечание') + ': ' + nt); td.title = parts.join(' — '); }
         if (!dragging || !td || +td.parentNode.dataset.emp !== sel.emp) return;
         sel.b = +td.dataset.i; paintSel();
     });
@@ -274,7 +415,7 @@
         ctx.style.left = Math.max(4, x) + 'px'; ctx.style.top = Math.max(4, y) + 'px';
     });
     function hideCtx() { ctx.hidden = true; }
-    ctx.addEventListener('click', function (ev) { var b = ev.target.closest('[data-act]'); if (!b) return; hideCtx(); applyKind(b.dataset.act); });
+    ctx.addEventListener('click', function (ev) { var b = ev.target.closest('[data-act]'); if (!b) return; hideCtx(); if (b.dataset.act === 'note') openNote(); else applyKind(b.dataset.act); });
     document.addEventListener('mousedown', function (ev) { if (!ctx.hidden && !ctx.contains(ev.target)) hideCtx(); });
     document.addEventListener('keydown', function (ev) {
         if (ev.key !== 'Escape') return;
@@ -284,22 +425,14 @@
         var b = ev.target.closest('.pal'); if (!b) return; setBrush(brush === b.dataset.kind ? null : b.dataset.kind);
     });
     // a click outside the table drops the selection
-    document.addEventListener('click', function (ev) { if (!ev.target.closest('#cal, #ctx, #palette')) { sel = null; paintSel(); } });
+    document.addEventListener('click', function (ev) { if (!ev.target.closest('#cal, #ctx, #palette, #note-modal')) { sel = null; paintSel(); } });
 
-    // ------------------------------------------------------------ balances, as-of date, filters, "today"
-    table.addEventListener('change', function (ev) {
-        var inp = ev.target.closest('input.bal'); if (!inp) return;
-        var tr = inp.closest('tr'), id = +tr.dataset.emp, v = inp.value.trim();
-        post(D.urls.balance, { employee_id: id, year: Y, value: v === '' ? null : v }).then(function (res) {
-            if (!res.ok) { say(res.error || 'Error', true); return; }
-            D.balances[id] = v === '' ? null : parseInt(v, 10); say(T('Сохранено.'));
-        });
-    });
+    // ------------------------------------------------------------ as-of date, "today"
     var asof = document.getElementById('hr-asof'); asof.value = D.asof || '';
     asof.addEventListener('change', function () {
         post(D.urls.asof, { year: Y, value: asof.value }).then(function (res) {
             if (!res.ok) { say(res.error || 'Error', true); return; }
-            D.asof = asof.value; document.getElementById('asof-txt').textContent = asofText(); say(T('Сохранено.'));
+            D.asof = asof.value; document.getElementById('asof-txt').textContent = asofText(); say(T('Сохранено.')); refreshCounters();
         });
     });
     // ---------------------------------------------------------------- "Сводка (Word)"
@@ -330,12 +463,12 @@
     document.getElementById('hr-search').addEventListener('input', applyFilter);
     function scrollToToday() {
         var th = table.querySelector('th.day.today'); if (!th) return;
-        var sticky = table.querySelector('th.name-col').offsetWidth + table.querySelector('th.c-taken').offsetWidth + table.querySelector('th.c-left').offsetWidth;
+        var sticky = 0; ['name-col', 'c-ent', 'c-used', 'c-plan', 'c-rest'].forEach(function (c) { sticky += table.querySelector('th.' + c).offsetWidth; });
         wrap.scrollLeft = Math.max(0, th.offsetLeft - sticky - 20);
     }
     document.getElementById('hr-today').addEventListener('click', scrollToToday);
 
-    build();
+    buildEmpList(); build(); syncEmpChecks();
     // opening the current year: put today next to the frozen columns, otherwise start from January
     wrap.scrollLeft = 0;
     if (D.today.slice(0, 4) === String(Y)) scrollToToday();

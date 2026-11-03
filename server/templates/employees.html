@@ -4,6 +4,7 @@
 <div class="page-header">
     <h1>{{ _('Сотрудники') }}</h1>
     <p class="muted">{{ _('Здесь задаются имя, должность, отдел и офис для отчёта о посещаемости, и к каждому человеку привязывается его Windows-логин.') }}</p>
+    {% if can_hr_fields %}<p><a href="{{ url_for('hr_employees_page') }}">{{ _('Отпуск: доп. дни, перенос и счётчики (HR)') }}</a></p>{% endif %}
 </div>
 
 {% if is_empty and not can_seed %}

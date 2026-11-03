@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Сотрудники') }} — OfficePresence{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>{{ _('Сотрудники: отпуск') }}</h1>
+    <p class="muted">{{ _('Дата приёма, дополнительные дни отпуска (ненормированный рабочий день и т. п.), перенос дней с прошлых периодов и счётчики: отпуск, SK и учебный отпуск. Остальные данные сотрудника ведут ассистенты и администратор.') }}</p>
+</div>
+<div class="users-tools">
+    <input type="search" id="e-search" placeholder="{{ _('Поиск по имени') }}" autocomplete="off">
+    <a class="nav-btn" href="{{ url_for('hr_page') }}">{{ _('← HR-календарь') }}</a>
+</div>
+<p class="muted small">{{ _('Норма отпуска в год: {n} дн. (задаётся в config.json, для офиса может быть своя). Остаток — с учётом всех запланированных дней рабочего года.', n=('%g' % rules.default.days_per_year)) }}</p>
+
+{% for office, items in groups.items() %}
+<h2>{{ office }} ({{ items|length }})</h2>
+<table class="data-table hr-emp-table">
+    <thead><tr>
+        <th>{{ _('Сотрудник') }}</th><th>Dep</th><th>{{ _('Работает с') }}</th>
+        <th>{{ _('Доп. дни') }}</th><th>{{ _('Перенос') }}</th>
+        <th>{{ _('Положено') }}</th><th>{{ _('Остаток') }}</th><th>SK</th><th>{{ _('Учебный') }}</th><th></th>
+    </tr></thead>
+    <tbody>
+    {% for it in items %}{% set e = it.emp %}{% set c = it.c %}
+    <tr data-name="{{ e.full_name|lower }}">
+        <td>{{ e.full_name }}{% if e.hr_only %} <span class="hr-badge">HR</span>{% endif %}</td>
+        <td>{{ e.dep }}</td>
+        <td>{% if e.start_date %}{{ e.start_date.strftime('%d.%m.%Y') }}{% else %}<span class="muted">{{ _('не указана') }}</span>{% endif %}</td>
+        <td>{{ '%g' % e.vac_extra }}</td>
+        <td>{{ '%g' % e.vac_carry }}</td>
+        <td>{{ '%g' % c.ent }}</td>
+        <td class="{{ 'neg' if c.rest < 0 else '' }}"><b>{{ '%g' % c.rest }}</b></td>
+        <td class="{{ 'neg' if c.sk_left < 0 else '' }}">{{ c.sk }} / {{ '%g' % c.sk_limit }}</td>
+        <td class="{{ 'neg' if c.sl_left < 0 else '' }}">{{ '%g' % c.sl_left }}</td>
+        <td><a href="{{ url_for('hr_employee_edit', employee_id=e.id) }}">{{ _('Изменить') }}</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% endfor %}
+<script>
+(function () {
+    var q = document.getElementById('e-search');
+    q.addEventListener('input', function () {
+        var words = q.value.trim().toLowerCase().replace(/ё/g, 'е').split(/\s+/).filter(Boolean);
+        document.querySelectorAll('.hr-emp-table tbody tr').forEach(function (tr) {
+            var name = tr.dataset.name.replace(/ё/g, 'е');
+            tr.hidden = !words.every(function (w) { return name.indexOf(w) >= 0; });
+        });
+    });
+})();
+</script>
+{% endblock %}

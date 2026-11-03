@@ -219,6 +219,7 @@ details > summary { cursor: pointer; color: var(--accent); font-size: 11px; font
 .pal.on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); font-weight: 600; }
 .reason-box { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-dim); }
 .legend { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 14px; }
+.chip-static { display: inline-block; border: 1px solid var(--line-solid); padding: 5px 11px; font: 400 12px var(--sans); letter-spacing: 0.04em; color: var(--ink); cursor: help; }
 .legend .pal { cursor: default; font-size: 12px; padding: 3px 9px; border-width: 1px; border-color: var(--line); }
 .legend .kind-late-btn { border-color: #8e5fc7; }
 .legend .kind-training-btn { border-color: #2f9e8f; }
@@ -247,7 +248,7 @@ table.cal tr.dep-row td { background: #faf9f7; text-align: left; padding: 2px 10
 table.cal tbody tr:not(.holiday-row) td.name-col { cursor: pointer; }
 table.cal tr.row-hl td { box-shadow: inset 0 2px 0 var(--accent), inset 0 -2px 0 var(--accent); }
 table.cal tr.row-hl td.today { box-shadow: inset 2px 0 0 #f59e0b, inset -2px 0 0 #f59e0b, inset 0 2px 0 var(--accent), inset 0 -2px 0 var(--accent); }
-table.cal tr.row-hl td.name-col, table.cal.hr tr.row-hl td.c-taken, table.cal.hr tr.row-hl td.c-left, table.cal.hr tr.row-hl td.c-info { background: #e3efd8; font-weight: 600; }
+table.cal tr.row-hl td.name-col, table.cal.hr tr.row-hl td.c-ent, table.cal.hr tr.row-hl td.c-used, table.cal.hr tr.row-hl td.c-plan, table.cal.hr tr.row-hl td.c-rest, table.cal.hr tr.row-hl td.c-info, table.cal.hr tr.row-hl td.c-sk, table.cal.hr tr.row-hl td.c-sl { background: #e3efd8; font-weight: 600; }
 table.cal tr.row-hl td.cell:not([class*="kind-"]):not([class*="hk-"]):not(.hol):not(.weekend):not(.training) { background: #f1f7ea; }
 table.cal td.cell { cursor: pointer; font-size: 11px; }
 table.cal td.cell:hover { outline: 2px solid var(--ink); outline-offset: -2px; }
@@ -267,6 +268,7 @@ table.cal td.pad { cursor: default; }
 .kind-office { background: #dcefe0 !important; }
 .kind-remote { background: #fce4d6 !important; }
 .kind-vacation { background: #c6e0b4 !important; }
+.kind-vplan { background: repeating-linear-gradient(135deg, #ffe699 0 4px, #ffffff 4px 8px) !important; box-shadow: inset 0 0 0 1px #bf9000; }
 .kind-sick { background: #ffd0d0 !important; }
 .kind-trip { background: #cfe2f3 !important; }
 .kind-new { background: #e4e4e4 !important; }
@@ -376,7 +378,8 @@ table.cal td.training:not([class*="kind-"]) { background: #e6f6f3; }
 .hr-year { font: 600 20px var(--serif); min-width: 64px; text-align: center; }
 .hk-vacation { background: #e2f0d9; }
 .hk-pv { background: repeating-linear-gradient(135deg, #e2f0d9 0 4px, #ffffff 4px 8px); }
-.hk-pvw { background: repeating-linear-gradient(135deg, #e2f0d9 0 4px, #ffffff 4px 8px); box-shadow: inset 0 0 0 1px #70ad47; font-style: italic; }
+.hk-pvw { background: repeating-linear-gradient(135deg, #ffe699 0 4px, #ffffff 4px 8px); box-shadow: inset 0 0 0 1px #bf9000; }
+.hk-sk { background: #ffc7ce; }
 .hk-sl { background: #aeaaaa; }
 .hk-ul { background: #ffff00; }
 .hk-sick { background: #f4b183; }
@@ -389,15 +392,36 @@ table.cal.hr td.cell.hk-trip { color: #fff; }
 table.cal.hr td.mtot { background: #a6a6a6; font-weight: 600; min-width: 34px; font-size: 11px; cursor: default; }
 table.cal.hr th.mtot-h { background: #8c8c8c; color: #fff; min-width: 34px; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
 table.cal.hr th.name-col, table.cal.hr td.name-col { min-width: 210px; max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
-table.cal.hr th.c-taken, table.cal.hr td.c-taken { position: sticky; left: 210px; min-width: 76px; width: 76px; background: #fff; z-index: 3; font-weight: 600; }
-table.cal.hr th.c-left, table.cal.hr td.c-left { position: sticky; left: 286px; min-width: 96px; width: 96px; background: #fff; z-index: 3; }
-table.cal.hr th.c-taken, table.cal.hr th.c-left { background: var(--surface); top: 0; z-index: 4; font-size: 10px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-dim); padding: 0 6px; }
-table.cal.hr th.c-left .asof { display: block; font-size: 9px; letter-spacing: 0; text-transform: none; }
+table.cal.hr th.c-ent, table.cal.hr td.c-ent, table.cal.hr th.c-used, table.cal.hr td.c-used, table.cal.hr th.c-plan, table.cal.hr td.c-plan, table.cal.hr th.c-rest, table.cal.hr td.c-rest { position: sticky; background: #fff; z-index: 3; font-weight: 600; width: 64px; min-width: 64px; max-width: 64px; box-sizing: border-box; }
+table.cal.hr th.c-ent, table.cal.hr td.c-ent { left: 210px; width: 80px; min-width: 80px; max-width: 80px; }
+table.cal.hr th.c-used, table.cal.hr td.c-used { left: 290px; }
+table.cal.hr th.c-plan, table.cal.hr td.c-plan { left: 354px; }
+table.cal.hr th.c-rest, table.cal.hr td.c-rest { left: 418px; width: 78px; min-width: 78px; max-width: 78px; }
+table.cal.hr th.c-ent, table.cal.hr th.c-used, table.cal.hr th.c-plan, table.cal.hr th.c-rest, table.cal.hr th.c-sk, table.cal.hr th.c-sl { background: var(--surface); top: 0; z-index: 4; font-size: 10px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-dim); padding: 0 4px; }
+table.cal.hr th.c-rest .asof { display: block; font-size: 9px; letter-spacing: 0; text-transform: none; }
+table.cal.hr td.c-rest { border-right: 2px solid var(--line-solid); }
+table.cal.hr td.neg { color: #b3261e; }
+table.cal.hr th.c-sk, table.cal.hr td.c-sk, table.cal.hr th.c-sl, table.cal.hr td.c-sl { min-width: 70px; width: 70px; padding: 0 6px; background: #fff; font-size: 12px; }
+table.cal.hr th.c-sk, table.cal.hr th.c-sl { background: var(--surface); }
 table.cal.hr th.c-info, table.cal.hr td.c-info { min-width: 130px; padding: 0 8px; text-align: left; white-space: nowrap; background: #fff; font-size: 12px; }
 table.cal.hr th.c-info { background: var(--surface); top: 0; font-size: 10px; font-weight: 500; letter-spacing: 0.2em; text-transform: uppercase; color: var(--ink-dim); z-index: 2; }
 table.cal.hr td.c-pos { min-width: 200px; }
-table.cal.hr input.bal { width: 62px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 0; padding: 3px 4px; font: 400 13px var(--sans); text-align: center; background: #fff; }
 table.cal.hr tr.office-row td { position: sticky; left: 0; }
+/* a note on a day: red corner like an Excel comment */
+table.cal.hr td.cell.has-note { position: relative; }
+table.cal.hr td.cell.has-note::after { content: ""; position: absolute; top: 0; right: 0; border-top: 7px solid #d32f2f; border-left: 7px solid transparent; }
+#note-text { width: 100%; box-sizing: border-box; border: 1px solid var(--line-solid); padding: 8px; font: 400 14px var(--sans); resize: vertical; }
+/* Excel-like filters of the HR calendar */
+.hr-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 4px 0 12px; }
+.hr-filters label { font-size: 12px; }
+.hr-filters input[type="date"] { width: 9.5em; min-width: 0; }
+.xl { position: relative; }
+.xl-pop { position: absolute; top: 100%; left: 0; z-index: 30; width: 300px; background: #fff; border: 1px solid var(--line-solid); box-shadow: 0 6px 18px rgba(0,0,0,.18); padding: 8px; }
+.xl-pop input[type="search"] { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--line-solid); font: 400 13px var(--sans); }
+.xl-all { padding: 6px 2px; border-bottom: 1px solid var(--line); }
+.xl-list { max-height: 280px; overflow: auto; padding-top: 4px; }
+.xl-list label, .xl-all label { display: flex; align-items: center; gap: 6px; padding: 2px 2px; font-size: 13px; }
+.xl-list label[hidden] { display: none; }
 .hr-badge { font-size: 9px; border: 1px solid var(--ink); padding: 0 3px; margin-left: 6px; letter-spacing: 0.1em; }
 .cal-scroll.brushing td.cell { cursor: crosshair; }
 .hr-chip { display: inline-block; min-width: 30px; text-align: center; padding: 2px 8px; border: 1px solid var(--line-solid); font-size: 12px; font-weight: 600; }
@@ -407,7 +431,8 @@ table.cal.hr tr.office-row td { position: sticky; left: 0; }
 /* a mark keeps its colour on weekends too (weekend shading is only for empty days) */
 table.cal.hr td.cell.hk-vacation { background: #e2f0d9; }
 table.cal.hr td.cell.hk-pv { background: repeating-linear-gradient(135deg, #e2f0d9 0 4px, #ffffff 4px 8px); }
-table.cal.hr td.cell.hk-pvw { background: repeating-linear-gradient(135deg, #e2f0d9 0 4px, #ffffff 4px 8px); box-shadow: inset 0 0 0 1px #70ad47; }
+table.cal.hr td.cell.hk-pvw { background: repeating-linear-gradient(135deg, #ffe699 0 4px, #ffffff 4px 8px); box-shadow: inset 0 0 0 1px #bf9000; }
+table.cal.hr td.cell.hk-sk { background: #ffc7ce; }
 table.cal.hr td.cell.hk-sl { background: #aeaaaa; }
 table.cal.hr td.cell.hk-ul { background: #ffff00; }
 table.cal.hr td.cell.hk-sick { background: #f4b183; }

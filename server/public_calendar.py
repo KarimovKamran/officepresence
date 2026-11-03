@@ -26,8 +26,8 @@ from server.attendance_db import UI_LABELS
 from server.departments import sort_by_department
 from server.i18n import current_lang, t
 
-_SHORT = {"office": "О", "remote": "У", "vacation": "Отп", "sick": "Б", "trip": "К", "new": "Н", "absent": "Отс"}
-_SHORT_EN = {"office": "Of", "remote": "R", "vacation": "Vac", "sick": "S", "trip": "T", "new": "N", "absent": "Abs"}
+_SHORT = {"office": "О", "remote": "У", "vacation": "Отп", "vplan": "Отп*", "sick": "Б", "trip": "К", "new": "Н", "absent": "Отс"}
+_SHORT_EN = {"office": "Of", "remote": "R", "vacation": "Vac", "vplan": "Vac*", "sick": "S", "trip": "T", "new": "N", "absent": "Abs"}
 
 
 def register_public_calendar(app, *, settings, repository, store) -> None:
@@ -65,7 +65,7 @@ def register_public_calendar(app, *, settings, repository, store) -> None:
         ))
         ids = {e.id for e in people}
         marks: dict[str, dict[str, str]] = {}
-        for (emp_id, d), kind in store.get_absences(first, last).items():
+        for (emp_id, d), kind in store.get_absences(first, last, plan=True).items():
             if emp_id in ids:
                 if kind == "sick" and not cfg["show_sick"]:
                     kind = "absent"
@@ -92,7 +92,7 @@ def register_public_calendar(app, *, settings, repository, store) -> None:
         resp = make_response(render_template(
             "public_calendar.html", data=data, offices=offices, office_filter=office_filter, today=today,
             q=" ".join(request.args.get("q", "").split())[:80],
-            legend=[(k, labels[k]) for k in ("office", "remote", "vacation", "sick", "absent", "trip", "new") if k in labels
+            legend=[(k, labels[k]) for k in ("office", "remote", "vacation", "vplan", "sick", "absent", "trip", "new") if k in labels
                     and (k != "absent" or not cfg["show_sick"])],
         ))
         resp.headers["Cache-Control"] = "no-store"

@@ -11,6 +11,8 @@ from datetime import time
 from typing import Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from server.vacation import load_rules
+
 if getattr(sys, "frozen", False):
     # Running as a PyInstaller-frozen exe: __file__ points into the bootloader's
     # temporary extraction folder, not where the exe (and its config.json) actually
@@ -197,6 +199,9 @@ class Settings:
     # "Систематические опоздания". See _load_workday.
     workday_start: time = time(8, 30)
     work_start_report: dict = None
+    # HR calendar counters (vacation norm / formulas per office, SK and study-leave limits): the "vacation" block
+    # of config.json, see server/vacation.py. None = the defaults.
+    vacation: object = None
 
 
 def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
@@ -216,6 +221,7 @@ def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
     public_calendar = _load_public_calendar(raw, list(office_groups.keys()))
     daily_summary = _load_daily_summary(raw)
     workday_start, work_start_report = _load_workday(raw)
+    vacation = load_rules(raw.get("vacation"))
 
     return Settings(
         udp_port=int(raw.get("udp_port", 5140)),
@@ -240,6 +246,7 @@ def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
         daily_summary=daily_summary,
         workday_start=workday_start,
         work_start_report=work_start_report,
+        vacation=vacation,
     )
 
 

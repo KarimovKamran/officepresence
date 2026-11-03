@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}{{ emp.full_name }} — OfficePresence{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>{{ emp.full_name }}</h1>
+    <p><a href="{{ url_for('hr_employees_page') }}">{{ _('← К списку сотрудников') }}</a></p>
+    <p class="muted">{{ emp.job_title }}{% if emp.dep %} · {{ emp.dep }}{% endif %} · {{ emp.office }}</p>
+</div>
+
+<form method="post" class="stack-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>{{ _('Работает с') }} <input type="date" name="start_date" value="{{ emp.start_date.isoformat() if emp.start_date else '' }}"></label>
+    <p class="muted small">{{ _('От этой даты считается рабочий год отпуска. Без даты считается календарный год. Дата же — «первый рабочий день» в отчётах посещаемости: более ранние дни в проценты не входят.') }}</p>
+    <label>{{ _('Дополнительные дни отпуска в год (ненормированный рабочий день и т. п.)') }} <input type="number" name="vac_extra" step="any" min="-365" max="365" value="{{ '%g' % emp.vac_extra }}"></label>
+    <label>{{ _('Перенос: дни, оставшиеся с прошлых периодов') }} <input type="number" name="vac_carry" step="any" min="-365" max="365" value="{{ '%g' % emp.vac_carry }}"></label>
+    <button type="submit">{{ _('Сохранить') }}</button>
+</form>
+
+<h2>{{ _('Счётчики') }}</h2>
+<table class="data-table">
+    <tbody>
+        <tr><th>{{ _('Рабочий год отпуска') }}</th><td>{{ c.ys[8:10] }}.{{ c.ys[5:7] }}.{{ c.ys[:4] }} – {{ c.ye[8:10] }}.{{ c.ye[5:7] }}.{{ c.ye[:4] }}{% if not c.hire %} <span class="muted">({{ _('нет даты приёма — календарный год') }})</span>{% endif %}</td></tr>
+        <tr><th>{{ _('Положено') }}</th><td>{{ '%g' % c.ent }} <span class="muted">({{ _('формула офиса: {f}; норма {n}', f=rule.formula, n=('%g' % rule.days_per_year)) }})</span></td></tr>
+        <tr><th>{{ _('Взято (V)') }}</th><td>{{ c.v }}</td></tr>
+        <tr><th>{{ _('Запланировано сотрудником (PV)') }}</th><td>{{ c.pv }}</td></tr>
+        <tr><th>{{ _('На рассмотрении партнёров (TD)') }}</th><td>{{ c.td }}</td></tr>
+        <tr><th>{{ _('Остаток') }}</th><td class="{{ 'neg' if c.rest < 0 else '' }}"><b>{{ '%g' % c.rest }}</b></td></tr>
+        <tr><th>SK</th><td>{{ _('использовано {a} из {b} в году, осталось {c}', a=c.sk, b=('%g' % c.sk_limit), c=('%g' % c.sk_left)) }}</td></tr>
+        <tr><th>{{ _('Учебный отпуск') }}</th><td>{{ _('начислено {a}, использовано {b}, осталось {c}', a=('%g' % c.sl_accr), b=c.sl, c=('%g' % c.sl_left)) }}</td></tr>
+    </tbody>
+</table>
+<p class="muted small">{{ _('Считаются все отметки рабочего года, в том числе будущие. SK и учебный отпуск — по календарному году и рабочим дням; с 01.01 начинаются заново.') }}</p>
+{% endblock %}

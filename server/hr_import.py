@@ -38,7 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from server.attendance_db import AttendanceStore, transliterate  # noqa: E402
 
-CODES = {"V": "vacation", "PV": "pv", "SL": "sl", "UL": "ul", "S": "sick", "RW": "remote", "BT": "trip"}
+CODES = {"V": "vacation", "PV": "pv", "TD": "pvw", "SL": "sl", "UL": "ul", "S": "sick", "SK": "sk", "RW": "remote", "BT": "trip"}
 OFFICE_OF = {"moscow": "Москва", "dubai": "Дубай", "hong kong": "Гонконг"}
 DEP_OF = {  # sheet "Location" suffix -> OUR department
     ("Москва", "legal"): "Legal", ("Москва", "admin"): "Admin", ("Москва", "marketing"): "Admin", ("Москва", "finance"): "Admin",

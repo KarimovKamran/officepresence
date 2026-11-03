@@ -1,25 +1,26 @@
 """
 The HR calendar (/hr): a year view that does what the HR "Vacation Calendar" Excel sheet does —
-one row per person, one column per day of the year, a code in each cell (V, PV, SL, UL, S, RW, BT,
-B), "Days taken" / "Days till year end" next to the name and a total after every month — but
-stored in the same database as the assistants' calendar.
+one row per person, one column per day of the year, a code in each cell (V, PV, TD, SL, UL, S, SK, RW, BT,
+B), the vacation counters next to the name and a total after every month — but stored in the same database as the
+assistants' calendar.
 
-Who: the "hr" role (this page only) and admin. Everyone else gets 403.
+Who: the "hr" role (this page, the employees section /hr/employees and nothing else) and admin. Everyone else gets 403.
 
 Statuses
 --------
-V (vacation), S (sick), RW (remote) and BT (business trip) are the SAME marks the assistants' calendar
-uses: what HR enters shows up there and in the reports, and the other way round. PV (planned
-vacation), PV awaiting approval, SL (study leave) and UL (unpaid leave) exist only here; everybody else
-sees them as plain "vacation" (AttendanceStore.get_absences) — the assistants' calendar, the reports,
-the public calendar and the status API gain no new statuses.
+V (vacation), S (sick leave with a sick note), RW (remote) and BT (business trip) are the SAME marks the
+assistants' calendar uses: what HR enters shows up there and in the reports, and the other way round. PV (vacation
+planned by the employee), TD (vacation under the partners' review), SL (study leave), UL (unpaid leave) and SK (sick
+without a sick note) exist only here; everybody else sees them as "vacation" (SK: as "sick") — in the assistants'
+and the public calendar PV and TD show as one separate "planned / under review" mark; the reports and the status
+API gain no new statuses (AttendanceStore.get_absences).
 B (bank holiday) is the office holiday of the person's office (att_holidays), the same table the
 assistants edit.
 
-Counting (as in the sheet): "Days taken" is the number of V marks of the year, calendar days (weekends inside
-a vacation are counted, as in the sheet). A cell shows its mark; a holiday without a mark shows B. When HR
-marks vacation (V, PV) over a range, the office holidays inside it are skipped, like a person typing V around
-the B cells. "Days till year end" is typed in by HR (the sheet had it as a plain number).
+Counting (server/vacation.py): vacation year from the hire date, entitled / used / planned / remaining, SK and
+study-leave counters. A cell shows its mark; a holiday without a mark shows B. When HR marks vacation (V, PV, TD) over
+a range, the office holidays inside it are skipped, like a person typing V around the B cells. Notes on days
+(vacation, remote...) are kept in att_hr_notes.
 """
 from __future__ import annotations
 
@@ -27,19 +28,21 @@ import io
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from flask import abort, jsonify, redirect, render_template, request, send_file, session, url_for
+from flask import abort, flash, jsonify, redirect, render_template, request, send_file, session, url_for
 
 from server.attendance_db import HR_CODES, HR_PALETTE, HR_UI_LABELS, AttendanceStore
 from server.i18n import current_lang, t
+from server.vacation import Rules, compute_counters, load_rules
 
 # Fills copied from the Excel legend (theme colours resolved to RGB).
 HR_FILLS = {
     "vacation": "E2F0D9",
     "pv": "E2F0D9",
-    "pvw": "E2F0D9",
+    "pvw": "FFE699",
     "sl": "AEAAAA",
     "ul": "FFFF00",
     "sick": "F4B183",
+    "sk": "FFC7CE",
     "remote": "BDD7EE",
     "trip": "8497B0",
     "holiday": "FBE5D6",
@@ -61,19 +64,6 @@ def _int_or_none(value) -> int | None:
         return int(str(value).strip())
     except (TypeError, ValueError):
         return None
-
-
-def counted_days(marks: dict[date, str], year: int) -> dict[str, int]:
-    """V and planned (PV + PV-awaiting) marks of `year`."""
-    v = pv = 0
-    for d, kind in marks.items():
-        if d.year != year:
-            continue
-        if kind == "vacation":
-            v += 1
-        elif kind in ("pv", "pvw"):
-            pv += 1
-    return {"v": v, "pv": pv}
 
 
 def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> None:
@@ -115,6 +105,23 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
         y = _int_or_none(request.args.get("year"))
         return y if y and 2000 <= y <= 2100 else today_local().year
 
+    rules: Rules = getattr(settings, "vacation", None) or load_rules(None)
+
+    def counters_for(emps, year: int) -> dict[str, dict]:
+        """Vacation / SK / study-leave counters of `emps` for the year on screen and its "as of" date
+        (server/vacation.py). Marks are read a year around the year on screen: a vacation year starts on the
+        hire anniversary and so crosses the calendar year."""
+        raw = store.hr_get_meta(f"asof:{year}")
+        asof = _parse_date(raw) if raw else None
+        lo, hi = date(year - 1, 1, 1), date(year + 2, 12, 31)
+        ids = {e.id for e in emps}
+        marks = {k: v for k, v in store.get_absences(lo, hi, raw=True).items() if k[0] in ids}
+        hol: dict[str, set] = {}
+        for (office, d) in store.get_holidays(lo, hi):
+            hol.setdefault(office, set()).add(d)
+        res = compute_counters(emps, marks, hol, rules, today_local(), asof, year)
+        return {str(k): v for k, v in res.items()}
+
     # ------------------------------------------------------------------ page
     @app.get("/hr")
     @hr_required
@@ -128,6 +135,10 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
         for (emp_id, d), kind in store.get_absences(first, last, raw=True).items():
             if emp_id in ids and kind in HR_PALETTE:
                 marks.setdefault(str(emp_id), {})[d.isoformat()] = kind
+        notes: dict[str, dict[str, str]] = {}
+        for (emp_id, d), note in store.hr_get_notes(first, last).items():
+            if emp_id in ids:
+                notes.setdefault(str(emp_id), {})[d.isoformat()] = note
         holidays: dict[str, dict[str, str]] = {}
         for (office, d), name in store.get_holidays(first, last).items():
             holidays.setdefault(office, {})[d.isoformat()] = name
@@ -139,8 +150,9 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
                 for e in emps
             ],
             "marks": marks,
+            "notes": notes,
             "holidays": holidays,
-            "balances": {str(k): v for k, v in store.hr_get_balances(year).items()},
+            "counters": counters_for(emps, year),
             "asof": store.hr_get_meta(f"asof:{year}"),
             "palette": list(HR_PALETTE),
             "codes": HR_CODES,
@@ -148,9 +160,11 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
             "urls": {
                 "set": url_for("hr_api_set"),
                 "holiday": url_for("hr_api_holiday"),
-                "balance": url_for("hr_api_balance"),
+                "note": url_for("hr_api_note"),
+                "counters": url_for("hr_api_counters"),
                 "asof": url_for("hr_api_asof"),
             },
+            "sk_limit": rules.sk_days,
         }
         return render_template(
             "hr_calendar.html",
@@ -161,6 +175,7 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
             kind_labels=labels(),
             codes=HR_CODES,
             offices=[o for o in office_names() if any(e.office == o for e in emps)],
+            can_employees=True,
         )
 
     # ------------------------------------------------------------------ API
@@ -209,6 +224,35 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
             return jsonify({"ok": False, "error": t(str(exc))}), 400
         return jsonify({"ok": True, "days": n})
 
+    @app.post("/hr/api/note")
+    @hr_required
+    def hr_api_note():
+        """A note (empty text = remove it) on every marked day of start..end of one person."""
+        payload = request.get_json(silent=True) or {}
+        start, end = _parse_date(payload.get("start")), _parse_date(payload.get("end"))
+        employee_id = _int_or_none(payload.get("employee_id"))
+        note = payload.get("note")
+        if start is None or end is None or employee_id is None or not isinstance(note, str):
+            return jsonify({"ok": False, "error": t("Некорректные данные.")}), 400
+        if _emp_or_404(employee_id) is None:
+            return jsonify({"ok": False, "error": t("Сотрудник не найден.")}), 404
+        try:
+            n = store.hr_set_note(employee_id, start, end, note, current_user())
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": t(str(exc))}), 400
+        return jsonify({"ok": True, "days": n})
+
+    @app.get("/hr/api/counters")
+    @hr_required
+    def hr_api_counters():
+        """Fresh counters (after a mark was changed or the "as of" date moved)."""
+        year = year_arg()
+        emps = hr_employees()
+        only = _int_or_none(request.args.get("employee_id"))
+        if only is not None:
+            emps = [e for e in emps if e.id == only]
+        return jsonify({"ok": True, "counters": counters_for(emps, year)})
+
     @app.post("/hr/api/balance")
     @hr_required
     def hr_api_balance():
@@ -238,12 +282,58 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
         store.hr_set_meta(f"asof:{year}", day.isoformat() if day else "")
         return jsonify({"ok": True})
 
+    # ------------------------------------------------------------------ employees (HR section)
+    def _num_or_none(value) -> float | None:
+        text = str(value if value is not None else "").strip().replace(",", ".")
+        if text == "":
+            return 0.0
+        try:
+            x = float(text)
+        except ValueError:
+            return None
+        return x if x == x and abs(x) < 1e6 else None
+
+    @app.get("/hr/employees")
+    @hr_required
+    def hr_employees_page():
+        year = today_local().year
+        emps = hr_employees()
+        counters = counters_for(emps, year)
+        groups: dict[str, list] = {}
+        for e in emps:
+            groups.setdefault(e.office or "—", []).append({"emp": e, "c": counters[str(e.id)]})
+        return render_template("hr_employees.html", groups=groups, rules=rules)
+
+    @app.route("/hr/employees/<int:employee_id>", methods=["GET", "POST"])
+    @hr_required
+    def hr_employee_edit(employee_id: int):
+        emp = _emp_or_404(employee_id)
+        if emp is None:
+            abort(404)
+        if request.method == "POST":
+            raw_date = (request.form.get("start_date") or "").strip()
+            start = _parse_date(raw_date)
+            extra, carry = _num_or_none(request.form.get("vac_extra")), _num_or_none(request.form.get("vac_carry"))
+            if (raw_date and start is None) or extra is None or carry is None:
+                flash(t("Некорректные данные."))
+                return redirect(url_for("hr_employee_edit", employee_id=employee_id))
+            try:
+                store.set_hr_fields(employee_id, start_date=start, vac_extra=extra, vac_carry=carry, username=current_user())
+            except ValueError as exc:
+                flash(t(str(exc)))
+                return redirect(url_for("hr_employee_edit", employee_id=employee_id))
+            flash(t("Сохранено."))
+            return redirect(url_for("hr_employees_page"))
+        counters = counters_for([emp], today_local().year)[str(emp.id)]
+        return render_template("hr_employee_edit.html", emp=emp, c=counters, rule=rules.for_office(emp.office), rules=rules)
+
     # ------------------------------------------------------------------ Excel export
     @app.get("/hr/export")
     @hr_required
     def hr_export():
         year = year_arg()
-        data = build_workbook(store, hr_employees(), year, today_local())
+        emps = hr_employees()
+        data = build_workbook(store, emps, year, today_local(), counters_for(emps, year))
         store.audit(current_user(), "attendance-report", f"HR Vacation Calendar {year}")
         return send_file(
             io.BytesIO(data),
@@ -289,10 +379,12 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
         )
 
 
-def build_workbook(store: AttendanceStore, employees, year: int, today: date) -> bytes:
+def build_workbook(store: AttendanceStore, employees, year: int, today: date, counters: dict | None = None) -> bytes:
     """The calendar as an .xlsx laid out like the HR sheet (legend on top, months as merged headers,
-    a Total column after each month). Names/offices are written as stored (the sheet is English)."""
+    a Total column after each month, the notes as cell comments). Names/offices are written as stored (the sheet is
+    English). `counters`: {str(employee_id): counters of server/vacation.py}."""
     from openpyxl import Workbook
+    from openpyxl.comments import Comment
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter as L
 
@@ -301,7 +393,8 @@ def build_workbook(store: AttendanceStore, employees, year: int, today: date) ->
     hol: dict[str, set[date]] = {}
     for (office, d), _name in store.get_holidays(first, last).items():
         hol.setdefault(office, set()).add(d)
-    balances = store.hr_get_balances(year)
+    counters = counters or {}
+    notes = store.hr_get_notes(first, last)
     asof = store.hr_get_meta(f"asof:{year}")
 
     wb = Workbook()
@@ -314,9 +407,10 @@ def build_workbook(store: AttendanceStore, employees, year: int, today: date) ->
     ws["B1"] = f"As of {today.strftime('%d/%m/%Y')}"
     ws["A2"], ws["B2"] = "Type", "Code"
     legend = [
-        ("Bank Holiday", "B", "holiday"), ("Plan Vacation", "PV", "pv"),
-        ("Vacation slot, awaiting approval", "PV", "pvw"), ("Vacation", "V", "vacation"),
-        ("Study Leave", "SL", "sl"), ("Unpaid Leave", "UL", "ul"), ("Sickness", "S", "sick"),
+        ("Bank Holiday", "B", "holiday"), ("Vacation planned by the employee", "PV", "pv"),
+        ("Vacation under the partners' review", "TD", "pvw"), ("Vacation", "V", "vacation"),
+        ("Study Leave", "SL", "sl"), ("Unpaid Leave", "UL", "ul"), ("Sickness (with a sick note)", "S", "sick"),
+        ("Sickness without a sick note", "SK", "sk"),
         ("Remote Work", "RW", "remote"), ("Business Trip", "BT", "trip"),
     ]
     for i, (label, code, kind) in enumerate(legend):
@@ -328,16 +422,16 @@ def build_workbook(store: AttendanceStore, employees, year: int, today: date) ->
     for cell in (ws["A2"], ws["B2"]):
         cell.font = bold
 
-    head_row, day_row, first_data = 13, 14, 15
-    for col, title in enumerate(
-        ["Employee", "Location", "Position", f"Days taken in {year}",
-         "Days till year end" + (f"\n(As of {date.fromisoformat(asof).strftime('%d/%m/%Y')})" if asof else "")], start=1
-    ):
+    head_row, day_row, first_data = 14, 15, 16
+    as_of = f"\n(As of {date.fromisoformat(asof).strftime('%d/%m/%Y')})" if asof else "\n(all planned days counted)"
+    headers = ["Employee", "Location", "Position", "Vacation days entitled", "Taken (V)", "Planned (PV)",
+               "Under review (TD)", "Days left" + as_of, "SK used (of year limit)", "Study leave left"]
+    for col, title in enumerate(headers, start=1):
         c = ws.cell(day_row, col, title)
         c.font = bold
         c.alignment = Alignment(wrap_text=True, vertical="center")
-    # column layout: F.. = days, a Total column after each month
-    col = 6
+    # column layout: the counters first, then the days with a Total column after each month
+    col = len(headers) + 1
     month_cols: list[tuple[int, int, int]] = []  # month, first col, total col
     day_col: dict[date, int] = {}
     for m in range(1, 13):
@@ -359,8 +453,9 @@ def build_workbook(store: AttendanceStore, employees, year: int, today: date) ->
     ws.column_dimensions["A"].width = 26
     ws.column_dimensions["B"].width = 20
     ws.column_dimensions["C"].width = 36
-    ws.column_dimensions["D"].width = 16
-    ws.column_dimensions["E"].width = 20
+    for letter in "DEFGHIJ":
+        ws.column_dimensions[letter].width = 15
+    ws.row_dimensions[day_row].height = 45
 
     weekend_fill = fill(HR_FILLS["weekend"])
     for i, e in enumerate(employees):
@@ -370,16 +465,20 @@ def build_workbook(store: AttendanceStore, employees, year: int, today: date) ->
         ws.cell(r, 1, e.full_name)
         ws.cell(r, 2, f"{e.office} - {e.dep}" if e.dep else e.office)
         ws.cell(r, 3, e.job_title)
-        total = counted_days(by_day, year)
-        ws.cell(r, 4, total["v"])
-        if balances.get(e.id) is not None:
-            ws.cell(r, 5, balances[e.id])
+        c = counters.get(str(e.id))
+        if c:
+            for k, key in enumerate(("ent", "v", "pv", "td", "rest"), start=4):
+                ws.cell(r, k, c[key])
+            ws.cell(r, 9, f"{c['sk']:g} / {c['sk_limit']:g}")
+            ws.cell(r, 10, c["sl_left"])
         for d, c_idx in day_col.items():
             kind = by_day.get(d)
             cell = ws.cell(r, c_idx)
             if kind:
                 cell.fill = fill(HR_FILLS[kind])
                 cell.value = HR_CODES[kind]
+                if (e.id, d) in notes:
+                    cell.comment = Comment(notes[(e.id, d)], "HR")
             elif d in off_hol:
                 cell.value, cell.fill = "B", fill(HR_FILLS["holiday"])
             elif d.weekday() >= 5:
@@ -392,7 +491,7 @@ def build_workbook(store: AttendanceStore, employees, year: int, today: date) ->
             cell = ws.cell(r, c2, (v + p) or None)
             cell.fill = fill("A6A6A6")
             cell.alignment = center
-    ws.freeze_panes = ws.cell(first_data, 3)
+    ws.freeze_panes = ws.cell(first_data, 2)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
