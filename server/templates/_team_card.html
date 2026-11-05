@@ -31,7 +31,8 @@
             <button type="submit" name="dir" value="up" class="link-button" title="{{ _('Сдвинуть раньше') }}" aria-label="{{ _('Сдвинуть раньше') }}" {{ 'disabled' if first else '' }}>◀</button>
             <button type="submit" name="dir" value="down" class="link-button" title="{{ _('Сдвинуть позже') }}" aria-label="{{ _('Сдвинуть позже') }}" {{ 'disabled' if last else '' }}>▶</button>
         </form>
-        {% if not m.show_public %}<span class="tc-badge">{{ _('не на публичной странице') }}</span>{% endif %}
+        {% if m.locked %}<span class="tc-badge tc-badge-ok" title="{{ _('Это обязательная карточка: её нельзя удалить и скрыть с опубликованной страницы.') }}">{{ _('обязательная') }}</span>{% endif %}
+        {% if not m.show_public and not m.locked %}<span class="tc-badge">{{ _('не на публичной странице') }}</span>{% endif %}
         {% if it.private %}<span class="tc-badge tc-badge-warn" title="{{ _('Сотрудник отмечен «Только для HR» — карточка на опубликованную страницу не попадает') }}">{{ _('только для HR — не публикуется') }}</span>
         {% elif it.gone %}<span class="tc-badge tc-badge-warn" title="{{ _('Сотрудник скрыт или удалён в списке «Сотрудники»; карточка показывается, пока стоит галочка «Показывать на опубликованной странице»') }}">{{ _('сотрудник скрыт/удалён') }}</span>
         {% elif it.emp %}<span class="tc-badge tc-badge-ok" title="{{ it.emp.full_name }}">{{ _('привязана') }}</span>{% endif %}

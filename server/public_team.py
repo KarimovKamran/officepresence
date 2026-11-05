@@ -35,9 +35,9 @@ def register_public_team(app, *, settings, store, team: TeamStore) -> None:
     def public_team_photo(member_id: int):
         # only the photo of a card that is on the published page
         m = team.get_member(member_id)
-        if m is None or not m.show_public:
+        if m is None or not (m.locked or m.show_public):
             abort(404)
-        if m.employee_id:
+        if m.employee_id and not m.locked:
             emp = emp_map().get(m.employee_id)
             if emp is not None and emp.hr_only:
                 abort(404)

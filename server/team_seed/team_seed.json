@@ -67,7 +67,8 @@
    "messenger": "",
    "city": "Дубай",
    "photo": "001.webp",
-   "sort": 10
+   "sort": 10,
+   "locked": true
   },
   {
    "name": "Екатерина Макарова",

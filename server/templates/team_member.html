@@ -41,7 +41,12 @@
             {% endfor %}
         </select>
     </label>
-    <label class="check"><input type="checkbox" name="show_public" value="1" {{ 'checked' if (member is none or member.show_public) else '' }}> {{ _('Показывать на опубликованной странице') }}</label>
+    <label class="check"><input type="checkbox" name="show_public" value="1" {{ 'checked' if (member is none or member.show_public or member.locked) else '' }} {{ 'disabled' if member and member.locked else '' }}> {{ _('Показывать на опубликованной странице') }}</label>
+    {% if member and member.locked %}<p class="muted small">{{ _('Это обязательная карточка: её нельзя удалить и скрыть с опубликованной страницы.') }}</p>{% endif %}
+    {% if member and session.get('role') == 'admin' %}
+    <input type="hidden" name="lock_field" value="1">
+    <label class="check"><input type="checkbox" name="locked" value="1" {{ 'checked' if member.locked else '' }}> {{ _('Обязательная карточка (всегда на опубликованной странице, не удаляется; отмечает только администратор)') }}</label>
+    {% endif %}
 
     <fieldset class="team-photo-field">
         <legend>{{ _('Фото') }}</legend>
@@ -53,7 +58,10 @@
     <button type="submit">{{ _('Сохранить') }}</button>
 </form>
 
-{% if member %}
+{% if member and member.locked %}
+<h2>{{ _('Удаление') }}</h2>
+<p class="muted">{{ _('Это обязательная карточка: её нельзя удалить и скрыть с опубликованной страницы.') }}</p>
+{% elif member %}
 <h2>{{ _('Удаление') }}</h2>
 <form method="post" action="{{ url_for('team_member_delete', member_id=member.id) }}" class="stack-form danger-zone">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

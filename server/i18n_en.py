@@ -517,4 +517,7 @@ EN = {
     'Наша команда: загрузка из презентации': 'Our team: loaded from the presentation',
     'Сотрудник отмечен «Только для HR» — карточка на опубликованную страницу не попадает': 'The person is marked “HR only” — the card does not reach the published page',
     'только для HR — не публикуется': 'HR only — not published',
+    'Это обязательная карточка: её нельзя удалить и скрыть с опубликованной страницы.': 'This is an obligatory card: it cannot be deleted or hidden from the published page.',
+    'Обязательная карточка (всегда на опубликованной странице, не удаляется; отмечает только администратор)': 'Obligatory card (always on the published page, cannot be deleted; only the administrator sets it)',
+    'обязательная': 'obligatory',
 }

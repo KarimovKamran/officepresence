@@ -33,6 +33,7 @@ from server.i18n import t
 SEED_DIR = Path(__file__).with_name("team_seed")
 MAX_PHOTO_UPLOAD = 8 * 1024 * 1024      # what a browser may send
 MAX_PHOTO_RAW = 1536 * 1024             # stored as it is (no Pillow on the server) up to this size
+REQUIRED_MEMBER = "Михаил Суворов"        # locked in the first filling and in older databases
 PHOTO_SIDE = 480                        # a photo is shrunk to this many pixels (needs Pillow)
 _FIELD_LIMITS = {"full_name": 120, "note": 60, "job_title": 160, "description": 1200, "email": 120, "phone": 160, "messenger": 80, "city": 60}
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -71,6 +72,7 @@ class Member:
     employee_id: Optional[int]
     photo_ver: int
     has_photo: bool
+    locked: bool = False   # an obligatory member: always on the published page, cannot be hidden or deleted
 
     @property
     def phones(self) -> list[str]:
@@ -163,6 +165,11 @@ class TeamStore:
                 );
                 """
             )
+            # v5.20.2: "locked" = an obligatory card (Михаил Суворов). Older databases get the column and the lock on him.
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(team_members)")}
+            if "locked" not in cols:
+                conn.execute("ALTER TABLE team_members ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
+                conn.execute("UPDATE team_members SET locked = 1, show_public = 1 WHERE full_name = ?", (REQUIRED_MEMBER,))
 
     # ------------------------------------------------------------------ sections
     @staticmethod
@@ -231,10 +238,10 @@ class TeamStore:
             id=r["id"], full_name=r["full_name"], note=r["note"], job_title=r["job_title"], description=r["description"],
             email=r["email"], phone=r["phone"], messenger=r["messenger"], city=r["city"], section_id=r["section_id"],
             sort_order=r["sort_order"], show_public=bool(r["show_public"]), employee_id=r["employee_id"],
-            photo_ver=r["photo_ver"], has_photo=bool(r["photo_mime"]),
+            photo_ver=r["photo_ver"], has_photo=bool(r["photo_mime"]), locked=bool(r["locked"]),
         )
 
-    _COLS = "id, full_name, note, job_title, description, email, phone, messenger, city, section_id, sort_order, show_public, employee_id, photo_ver, photo_mime"
+    _COLS = "id, full_name, note, job_title, description, email, phone, messenger, city, section_id, sort_order, show_public, employee_id, photo_ver, photo_mime, locked"
 
     def list_members(self) -> list[Member]:
         with self._connect() as conn:
@@ -294,8 +301,15 @@ class TeamStore:
                  fields["messenger"], fields["city"], section_id, sort_order, int(show_public), employee_id, user, _now(), member_id),
             )
 
+    def set_locked(self, member_id: int, locked: bool) -> None:
+        with self._connect() as conn:
+            conn.execute("UPDATE team_members SET locked = ?, show_public = CASE WHEN ? THEN 1 ELSE show_public END WHERE id = ?",
+                         (int(locked), int(locked), member_id))
+
     def delete_member(self, member_id: int) -> None:
         with self._connect() as conn:
+            if conn.execute("SELECT 1 FROM team_members WHERE id = ? AND locked = 1", (member_id,)).fetchone():
+                raise TeamError("locked")
             conn.execute("DELETE FROM team_members WHERE id = ?", (member_id,))
 
     def set_employee(self, member_id: int, employee_id: Optional[int]) -> None:
@@ -357,9 +371,10 @@ class TeamStore:
             with self._connect() as conn:
                 conn.execute(
                     "INSERT INTO team_members (full_name, note, job_title, description, email, phone, messenger, city, section_id, sort_order,"
-                    " show_public, photo, photo_mime, photo_ver, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 1, ?, ?)",
+                    " show_public, photo, photo_mime, photo_ver, updated_by, updated_at, locked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 1, ?, ?, ?)",
                     (fields["full_name"], fields["note"], fields["job_title"], fields["description"], fields["email"], fields["phone"],
-                     fields["messenger"], fields["city"], ids.get(p["section"]), p["sort"], blob, "image/webp" if blob else "", user, _now()),
+                     fields["messenger"], fields["city"], ids.get(p["section"]), p["sort"], blob, "image/webp" if blob else "", user, _now(),
+                     int(bool(p.get("locked")))),
                 )
             n += 1
         return n
@@ -397,10 +412,10 @@ def build_view(team: TeamStore, employees_by_id: dict, *, public: bool) -> list[
     for m in members:
         emp = employees_by_id.get(m.employee_id) if m.employee_id else None
         gone = bool(m.employee_id) and (emp is None or not emp.active)        # only a hint in the editor
-        private = emp is not None and emp.hr_only                           # "only for HR" people are never published
+        private = emp is not None and emp.hr_only and not m.locked                           # "only for HR" people are never published
         city = emp.office if emp is not None else m.city
         item = {"m": m, "city": city, "emp": emp, "gone": gone, "private": private}
-        if public and (not m.show_public or private):
+        if public and not (m.locked or (m.show_public and not private)):
             continue
         by_section.setdefault(m.section_id, []).append(item)
     tree = []
@@ -427,6 +442,7 @@ _ERRORS = {
     "name": lambda: t("Укажите имя и фамилию."),
     "email": lambda: t("Укажите e-mail в виде name@domain.com."),
     "too-long": lambda: t("Одно из полей слишком длинное."),
+    "locked": lambda: t("Это обязательная карточка: её нельзя удалить и скрыть с опубликованной страницы."),
     "photo-format": lambda: t("Фото должно быть файлом JPEG, PNG или WebP."),
     "photo-big": lambda: t("Фото больше 1,5 МБ. Уменьшите его (на сервере не установлена библиотека Pillow, которая делает это сама)."),
     "section-name": lambda: t("Укажите название раздела."),
@@ -582,7 +598,10 @@ def register_team_routes(app, *, settings, repository, store, team: TeamStore, l
             fields, section_id, employee_id, show = _read_form()
             order = _int(request.form.get("sort_order"))
             _read_photo(member_id)
-            team.update_member(member_id, fields, section_id, order if order is not None else 0, show, employee_id, user())
+            current = team.get_member(member_id)
+            team.update_member(member_id, fields, section_id, order if order is not None else 0, show or current.locked, employee_id, user())
+            if session.get("role") == "admin" and request.form.get("lock_field") == "1":   # only the admin decides which cards are obligatory
+                team.set_locked(member_id, request.form.get("locked") == "1")
         except TeamError as exc:
             flash_error(exc)
             return redirect(url_for("team_member_edit", member_id=member_id))
@@ -594,6 +613,9 @@ def register_team_routes(app, *, settings, repository, store, team: TeamStore, l
     @team_required
     def team_member_delete(member_id: int):
         m = _require(member_id)
+        if m.locked:
+            flash(_ERRORS["locked"]())
+            return redirect(url_for("team_member_edit", member_id=member_id))
         if request.form.get("confirm") != "1":
             flash(t("Отметьте подтверждение удаления."))
             return redirect(url_for("team_member_edit", member_id=member_id))
