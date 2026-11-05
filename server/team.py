@@ -389,15 +389,18 @@ def _now() -> str:
 # ---------------------------------------------------------------------- what may be shown, and where
 def build_view(team: TeamStore, employees_by_id: dict, *, public: bool) -> list[dict]:
     """[{section, children: [{section, members}], members}] — the page structure. For the published page (public=True)
-    the hidden cards and the cards of people who are gone are left out, and empty sections do not appear."""
+    the cards switched off ("Показывать на опубликованной странице") and the cards of "only for HR" people are left out, and empty
+    sections do not appear. A person who is merely hidden / deleted in the employee list is NOT a reason to hide the card:
+    the checkbox of the card decides."""
     members = team.list_members()
     by_section: dict = {}
     for m in members:
         emp = employees_by_id.get(m.employee_id) if m.employee_id else None
-        gone = bool(m.employee_id) and (emp is None or not emp.active or emp.hr_only)
+        gone = bool(m.employee_id) and (emp is None or not emp.active)        # only a hint in the editor
+        private = emp is not None and emp.hr_only                           # "only for HR" people are never published
         city = emp.office if emp is not None else m.city
-        item = {"m": m, "city": city, "emp": emp, "gone": gone}
-        if public and (not m.show_public or gone):
+        item = {"m": m, "city": city, "emp": emp, "gone": gone, "private": private}
+        if public and (not m.show_public or private):
             continue
         by_section.setdefault(m.section_id, []).append(item)
     tree = []

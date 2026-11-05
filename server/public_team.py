@@ -39,7 +39,7 @@ def register_public_team(app, *, settings, store, team: TeamStore) -> None:
             abort(404)
         if m.employee_id:
             emp = emp_map().get(m.employee_id)
-            if emp is None or not emp.active or emp.hr_only:
+            if emp is not None and emp.hr_only:
                 abort(404)
         photo = team.get_photo(member_id)
         if photo is None:
