@@ -433,4 +433,7 @@ EN = {
     'Больничный без больничного листа': 'Sick leave without a sick note',
     'Примечание слишком длинное (максимум 300 символов).': 'The note is too long (300 characters at most).',
     'В выбранных днях нет отметок — примечание ставится на отпуск, удалёнку и другие отметки.': 'There are no marks in the chosen days — a note goes on a vacation, remote work or another mark.',
+    'Отчёт «Отработанные часы, %»': 'Report “Worked hours, %”',
+    'Отработанные часы, %': 'Worked hours, %',
+    'По каждому сотруднику: отработанные часы в процентах от нормы (5-дневная неделя, 8 часов в день) по дням, неделям и месяцам выбранного периода — на отдельных листах .xlsx, со шкалами, как в недельном отчёте. 100% — норма, больше 100% — переработка. Праздники офиса, отпуск, больничный и командировка в норму не входят и показаны статусом.': 'For every employee: the worked hours as a percentage of the norm (5-day week, 8 hours a day) by days, weeks and months of the chosen period — on separate .xlsx sheets, with data bars like the weekly report. 100% is the norm, more than 100% is overtime. Office holidays, vacation, sick leave and business trips are not part of the norm and are shown as a status.',
 }

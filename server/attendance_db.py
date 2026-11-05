@@ -110,6 +110,7 @@ AUDIT_LABELS = {
     "login-ignore": "Логин скрыт",
     "seed": "Стартовый список",
     "attendance-report": "Отчёт посещаемости",
+    "hours-report": "Отчёт «Отработанные часы, %»",
     "hr-balance": "Остаток отпуска (HR)",
     "hr-import": "Импорт из Excel (HR)",
     "hr-summary": "Сводка отпусков (HR)",

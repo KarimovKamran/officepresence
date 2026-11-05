@@ -35,6 +35,30 @@
     <button type="submit">{{ _('Сформировать и скачать') }}</button>
 </form>
 
+{% if can_hours_report %}
+<h2>{{ _('Отработанные часы, %') }}</h2>
+<p class="muted">{{ _('По каждому сотруднику: отработанные часы в процентах от нормы (5-дневная неделя, 8 часов в день) по дням, неделям и месяцам выбранного периода — на отдельных листах .xlsx, со шкалами, как в недельном отчёте. 100% — норма, больше 100% — переработка. Праздники офиса, отпуск, больничный и командировка в норму не входят и показаны статусом.') }}</p>
+<form method="post" action="{{ url_for('attendance_hours_report') }}" class="report-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>
+        {{ _('С какого дня') }}
+        <input type="date" name="date_from" value="{{ hours_from }}" required>
+    </label>
+    <label>
+        {{ _('По какой день (включительно)') }}
+        <input type="date" name="date_to" value="{{ hours_to }}" required>
+    </label>
+    <label>
+        {{ _('Офис') }}
+        <select name="office">
+            <option value="">{{ _('Все офисы') }}</option>
+            {% for o in hours_offices %}<option value="{{ o }}">{{ o }}</option>{% endfor %}
+        </select>
+    </label>
+    <button type="submit">{{ _('Сформировать и скачать') }}</button>
+</form>
+{% endif %}
+
 <h2>{{ _('Ранее сформированные') }}</h2>
 {% if existing_reports %}
 <table class="data-table">

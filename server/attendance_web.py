@@ -43,6 +43,7 @@ from server.attendance_db import (
     UI_LABELS,
     AttendanceStore,
     suggest_employee,
+    transliterate,
 )
 
 # attendance_2026-10-05.xlsx (all offices) or attendance_2026-10-05_moskva.xlsx (limited)
@@ -205,6 +206,10 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             without_login_count=len(without_login),
             scope_offices=allowed_offices() if scope() is not None else None,
             show_hours=not hours_hidden(),
+            can_hours_report=not hours_hidden(),
+            hours_offices=office_names(),
+            hours_from=date(today_local().year, today_local().month, 1).isoformat(),
+            hours_to=today_local().isoformat(),
             existing_reports=[r for r in _list_attendance_reports(settings.local_output_folder) if report_file_ok(r["name"])][:20],
         )
 
@@ -233,6 +238,41 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         )
         store.audit(current_user(), "attendance-report", Path(path).name)
         return send_file(path, as_attachment=True, download_name=Path(path).name)
+
+    @app.post("/attendance/hours")
+    @login_required
+    def attendance_hours_report():
+        """"Отработанные часы, %": by days / weeks / months, only for the admin and an assistant of ALL offices
+        (the same people who get the hours in the weekly report)."""
+        from server import hours_report as hrep
+
+        if hours_hidden():
+            abort(403)
+        start, end = _parse_date(request.form.get("date_from")), _parse_date(request.form.get("date_to"))
+        if start is None or end is None or end < start:
+            flash(t("Укажите период: дата «с» не позже даты «по»."))
+            return redirect(url_for("attendance_page"))
+        if (end - start).days + 1 > hrep.MAX_DAYS:
+            flash(t("Период не может быть длиннее года."))
+            return redirect(url_for("attendance_page"))
+        office = (request.form.get("office") or "").strip()
+        if office and office not in office_names():
+            flash(t("Выберите офис."))
+            return redirect(url_for("attendance_page"))
+        data = hrep.compute_hours(
+            store, repository,
+            interval_minutes=settings.interval_minutes, pause_threshold_minutes=settings.pause_threshold_minutes,
+            start=start, end=end, office_order=office_names(), offices=[office] if office else None,
+        )
+        labels = {"Москва": "Отработанные часы: Москва", "Дубай": "Отработанные часы: Дубай", "Гонконг": "Отработанные часы: Гонконг"}
+        payload = hrep.workbook_bytes(hrep.build_workbook(data, labels))
+        slug = re.sub(r"[^a-z0-9]+", "", transliterate(office)) if office else ""
+        name = f"hours_{start:%Y-%m-%d}_{end:%Y-%m-%d}{('_' + slug) if slug else ''}.xlsx"
+        store.audit(current_user(), "hours-report", f"{start.isoformat()} – {end.isoformat()}" + (f" ({office})" if office else ""))
+        return send_file(
+            io.BytesIO(payload), as_attachment=True, download_name=name,
+            mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
 
     @app.get("/attendance/download/<path:filename>")
     @login_required
