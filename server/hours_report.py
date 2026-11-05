@@ -53,6 +53,7 @@ class DayInfo:
     counted: bool             # the day is over (before the employee's today) and inside the period
     norm: bool                # it adds NORM_HOURS to the norm (a normal working day that is over)
     future: bool = False      # after the employee's today
+    remote: bool = False      # a Remote day: marked Remote in the calendar, or (no mark) mostly from outside the office network
 
 
 @dataclass
@@ -73,6 +74,7 @@ class HoursData:
 def compute_hours(
     store: AttendanceStore, repository, *, interval_minutes: int, pause_threshold_minutes: int,
     start: date, end: date, office_order: list, offices: Optional[list] = None, now_utc: Optional[datetime] = None,
+    office_day_min_hours: float = 1.0,
 ) -> HoursData:
     now_utc = now_utc or datetime.now(timezone.utc)
     if end < start:
@@ -95,7 +97,9 @@ def compute_hours(
         return tz_cache[emp.office]
 
     stamps: dict[tuple[int, date], list[datetime]] = {}
-    for events in (repository.get_events(window_from, window_to), repository.get_remote_events(window_from, window_to)):
+    office_stamps: dict[tuple[int, date], list[datetime]] = {}
+    remote_stamps: dict[tuple[int, date], list[datetime]] = {}
+    for events, own in ((repository.get_events(window_from, window_to), office_stamps), (repository.get_remote_events(window_from, window_to), remote_stamps)):
         for evt in events:
             emp_id = login_to_emp.get(((evt.domain or "").strip().lower(), (evt.user or "").strip().lower()))
             if emp_id is None or emp_id not in emp_by_id:
@@ -103,6 +107,7 @@ def compute_hours(
             local = evt.received_at_utc.astimezone(tz_for(emp_by_id[emp_id]))
             if start <= local.date() <= end:
                 stamps.setdefault((emp_id, local.date()), []).append(local)
+                own.setdefault((emp_id, local.date()), []).append(local)
 
     def hours_of(ts) -> float:
         if not ts:
@@ -131,9 +136,18 @@ def compute_hours(
                 status = manual
             if status is None and day.weekday() >= 5:
                 status = "weekend"
+            # Remote — by the same rule as the weekly attendance report: an explicit mark wins; otherwise a day with
+            # remote packets whose office-network hours are under the "office day" threshold. Not on vacation / sick /
+            # business trip / holiday / before the start date.
+            remote = False
+            if status in (None, "weekend") and not (emp.start_date and day < emp.start_date):
+                if manual == "remote":
+                    remote = day.weekday() < 5 or h >= 0.05
+                elif manual is None and day <= today:
+                    remote = hours_of(remote_stamps.get((emp.id, day))) > 0 and hours_of(office_stamps.get((emp.id, day))) < office_day_min_hours
             if h > 0 and day.weekday() >= 5 and day != today:
                 out.weekend_worked.add(day)
-            p.days[day] = DayInfo(hours=h, status=status, counted=over, norm=over and status is None, future=day > today)
+            p.days[day] = DayInfo(hours=h, status=status, counted=over, norm=over and status is None, future=day > today, remote=remote)
             day += timedelta(days=1)
         out.people.append(p)
         if emp.office not in out.offices:
@@ -175,6 +189,17 @@ def aggregate(p: PersonHours, first: date, last: date) -> tuple[float, float]:
     return hours, norm
 
 
+def remote_days(p: PersonHours, first: date, last: date) -> int:
+    """How many Remote days (marked in the calendar or detected from the heartbeats, today and planned ones included) first..last has."""
+    n, d = 0, first
+    while d <= last:
+        info = p.days.get(d)
+        if info and info.remote:
+            n += 1
+        d += timedelta(days=1)
+    return n
+
+
 def share(hours: float, norm: float) -> Optional[float]:
     return hours / norm if norm > 0 else None
 
@@ -185,9 +210,9 @@ _THIN = Side(style="thin", color="808080")
 _BORDER = Border(left=_THIN, right=_THIN, top=_THIN, bottom=_THIN)
 _WHITE_BOLD = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
 _CENTER = Alignment(horizontal="center", vertical="center", wrap_text=True)
-_STATUS_FILL = {"vacation": "E2EFDA", "sick": "FFD9D9", "trip": "DDEBF7", "holiday": "FFF2CC", "before": "EDEDED"}
+_STATUS_FILL = {"vacation": "E2EFDA", "sick": "FFD9D9", "trip": "DDEBF7", "holiday": "FFF2CC", "before": "EDEDED", "remote": "FCE4D6"}
 _C_OFFICE, _C_DEP, _C_N, _C_JOB, _C_NAME, _C_FIRST = 1, 2, 3, 4, 5, 6
-_FONT_V, _FONT_S = "548235", "C00000"      # percent colours on a vacation / sick day that has hours
+_FONT_V, _FONT_S, _FONT_R = "548235", "C00000", "C55A11"      # percent colours on a vacation / sick day that has hours
 
 
 def _bar_scale(values: list) -> float:
@@ -233,7 +258,11 @@ def _sheet(wb: Workbook, title: str, data: HoursData, columns: list, office_labe
                 c.border = _BORDER
             for i, (value, status) in enumerate(computed[id(p)]):
                 c = ws.cell(row=r, column=_C_FIRST + i)
-                if isinstance(value, float) and status in ("vacation", "sick"):
+                if isinstance(value, float) and status == "remote":
+                    # a Remote day: "R 100%" in orange on the same peach fill as the weekly attendance report
+                    c.value, c.number_format = value, '"R "0%'
+                    c.font = Font(name="Calibri", size=11, bold=True, color=_FONT_R)
+                elif isinstance(value, float) and status in ("vacation", "sick"):
                     # a vacation / sick day on which the person did work: "V 125%" in green / "S 40%" in red
                     c.value = value
                     c.number_format = '"V "0%' if status == "vacation" else '"S "0%'
@@ -241,6 +270,9 @@ def _sheet(wb: Workbook, title: str, data: HoursData, columns: list, office_labe
                 elif isinstance(value, float):
                     c.value, c.number_format = value, "0%"
                     c.font = Font(name="Calibri", size=11, bold=True)
+                elif isinstance(value, int) and not isinstance(value, bool):
+                    c.value = value
+                    c.font = Font(name="Calibri", size=11)
                 elif isinstance(value, str):
                     c.value = value
                     c.font = Font(name="Calibri", size=9, color="595959")
@@ -289,7 +321,7 @@ def build_workbook(data: HoursData, office_labels: Optional[dict] = None) -> Wor
         "Процент = отработанные часы (по данным агента: офис + удалёнка вместе, по местному времени офиса) / норма. "
         f"Норма — {NORM_HOURS:g} ч за каждый рабочий день пн–пт, кроме праздников офиса, дней с отметкой отпуска, больничного или командировки "
         "и дней до даты начала работы (они показаны статусом). Больше 100% — переработка (в т. ч. работа в выходные и праздники), это нормально; "
-        "шкала в ячейке — от 0 до максимума листа. Если в день отпуска или больничного человек всё же работал, в ячейке «V 125%» (зелёным) или «S 40%» (красным); эти часы входят в итоги как переработка. Фильтры по колонкам включены (офис — колонка Office). Сегодняшний и будущие дни в итоги не входят (день ещё не закончен)."
+        "шкала в ячейке — от 0 до максимума листа. Если в день отпуска или больничного человек всё же работал, в ячейке «V 125%» (зелёным) или «S 40%» (красным); эти часы входят в итоги как переработка. Удалённый день — «R 100%» (оранжевым, фон как у Remote в недельном отчёте): отметка «Удалёнка» в календаре или, без отметки, день с пакетами не из офисной сети, где из офиса меньше порога часов; колонка «Удалёнка» — число таких дней за период. Фильтры по колонкам включены (офис — колонка Office). Сегодняшний и будущие дни в итоги не входят (день ещё не закончен)."
     )
     sheets_made = 0
     n_days = (data.end - data.start).days + 1
@@ -301,6 +333,10 @@ def build_workbook(data: HoursData, office_labels: Optional[dict] = None) -> Wor
                 info = p.days[d]
                 if info.status in ("vacation", "sick") and info.hours >= 0.05:
                     return info.hours / NORM_HOURS, info.status          # "V 125%" green / "S 40%" red
+                if info.remote:
+                    if info.future:
+                        return "Remote", "remote"                                   # planned (marked in the calendar), no hours yet
+                    return info.hours / NORM_HOURS, "remote"                       # "R 100%"
                 if info.status in _STATUS_FILL:
                     return REPORT_LABELS.get(info.status, info.status.title()) if info.status != "before" else "", info.status
                 if info.status == "weekend":
@@ -314,6 +350,7 @@ def build_workbook(data: HoursData, office_labels: Optional[dict] = None) -> Wor
             h, nrm = aggregate(p, data.start, data.end)
             return share(h, nrm), None
         cols.append(("Итого", "за период", total))
+        cols.append(("Удалёнка", "дней за период", lambda p: (remote_days(p, data.start, data.end), None), False))
         _sheet(wb, "По дням", data, cols, office_labels, note_base + " Сегодняшний день на этом листе показан по часам на текущий момент.", first=True)
         sheets_made += 1
     for kind, title, top in (("week", "По неделям", "неделя"), ("month", "По месяцам", "месяц")):
@@ -334,6 +371,7 @@ def build_workbook(data: HoursData, office_labels: Optional[dict] = None) -> Wor
             return f"{h:.0f} / {nrm:.0f} ч", None
         cols.append(("Итого", "за период", tot))
         cols.append(("Часы", "отработано / норма", hrs, False))
+        cols.append(("Удалёнка", "дней за период", lambda p: (remote_days(p, data.start, data.end), None), False))
         extra = " Неделя — пн–вс в пределах периода (крайние недели могут быть неполными)." if kind == "week" else " Месяц — календарный месяц в пределах периода."
         _sheet(wb, title, data, cols, office_labels, note_base + extra, first=(sheets_made == 0))
         sheets_made += 1

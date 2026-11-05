@@ -263,6 +263,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             store, repository,
             interval_minutes=settings.interval_minutes, pause_threshold_minutes=settings.pause_threshold_minutes,
             start=start, end=end, office_order=office_names(), offices=[office] if office else None,
+            office_day_min_hours=settings.office_day_min_hours,
         )
         labels = {"Москва": "Отработанные часы: Москва", "Дубай": "Отработанные часы: Дубай", "Гонконг": "Отработанные часы: Гонконг"}
         payload = hrep.workbook_bytes(hrep.build_workbook(data, labels))
