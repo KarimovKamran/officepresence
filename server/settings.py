@@ -189,7 +189,7 @@ class Settings:
     # "enabled" (default true), "show_sick" (default false: sick leave appears as a neutral
     # "Отсутствует" because it is health information), "offices" (default null = every office).
     public_calendar: dict = None
-    # The login-free "Наша команда" page (/public/team, server/public_team.py). Keys: "enabled" (default true).
+    # The login-free "Наша команда" page (/public/team, server/public_team.py). Keys: "enabled" (default true), "base_url" (optional, the address put into the QR code).
     public_team: dict = None
     # Options of the "Сводка дня (Word)" button of the assistants' calendar (server/daily_summary.py);
     # all optional, see _load_daily_summary.
@@ -387,7 +387,10 @@ def _load_public_team(raw: dict) -> dict:
         cfg = {}
     if not isinstance(cfg, dict):
         raise RuntimeError("config.json: \"public_team\" must be an object, e.g. {\"enabled\": true}.")
-    return {"enabled": bool(cfg.get("enabled", True))}
+    base = str(cfg.get("base_url") or "").strip().rstrip("/")
+    if base and not base.lower().startswith(("http://", "https://")):
+        raise RuntimeError("config.json: \"public_team.base_url\" must start with http:// or https://.")
+    return {"enabled": bool(cfg.get("enabled", True)), "base_url": base}
 
 
 def _load_daily_summary(raw: dict) -> dict:

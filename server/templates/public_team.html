@@ -9,7 +9,19 @@
         <h1>{{ _('Наша команда') }}</h1>
         <p class="muted">{{ _('Наведите курсор на сотрудника (или коснитесь карточки), чтобы увеличить фото и информацию.') }}</p>
     </div>
-    <span class="internal-tag">{{ _('Только для внутреннего использования') }}</span>
+    <div class="team-head-r">
+        <span class="internal-tag">{{ _('Только для внутреннего использования') }}</span>
+        {% if contacts %}
+        <div class="team-qr">
+            <a class="team-qr-img" href="{{ url_for('public_team_vcf') }}" title="{{ _('Скачать контакты') }}" tabindex="-1">{{ qr_svg|safe }}</a>
+            <div class="team-qr-txt">
+                <div class="team-qr-h">{{ _('Контакты команды — в телефон') }}</div>
+                <p class="muted small">{{ _('Наведите камеру на QR-код: скачается файл с контактами всех сотрудников ({n}).', n=contacts) }}</p>
+                <a class="btn-link" href="{{ url_for('public_team_vcf') }}" download>{{ _('Скачать контакты') }}</a>
+            </div>
+        </div>
+        {% endif %}
+    </div>
 </div>
 
 <div class="team-bar">
