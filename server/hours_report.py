@@ -186,7 +186,8 @@ _BORDER = Border(left=_THIN, right=_THIN, top=_THIN, bottom=_THIN)
 _WHITE_BOLD = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
 _CENTER = Alignment(horizontal="center", vertical="center", wrap_text=True)
 _STATUS_FILL = {"vacation": "E2EFDA", "sick": "FFD9D9", "trip": "DDEBF7", "holiday": "FFF2CC", "before": "EDEDED"}
-_C_DEP, _C_N, _C_JOB, _C_NAME, _C_FIRST = 1, 2, 3, 4, 5
+_C_OFFICE, _C_DEP, _C_N, _C_JOB, _C_NAME, _C_FIRST = 1, 2, 3, 4, 5, 6
+_FONT_V, _FONT_S = "548235", "C00000"      # percent colours on a vacation / sick day that has hours
 
 
 def _bar_scale(values: list) -> float:
@@ -201,45 +202,43 @@ def _sheet(wb: Workbook, title: str, data: HoursData, columns: list, office_labe
     ws = wb.active if first else wb.create_sheet()
     ws.title = title
     ws.sheet_view.showGridLines = False
-    for col, w in ((_C_DEP, 6), (_C_N, 5), (_C_JOB, 28), (_C_NAME, 28)):
+    for col, w in ((_C_OFFICE, 12), (_C_DEP, 8), (_C_N, 5), (_C_JOB, 28), (_C_NAME, 28)):
         ws.column_dimensions[get_column_letter(col)].width = w
     ws.cell(row=1, column=1, value=f"{title}: {data.start:%d.%m.%Y} – {data.end:%d.%m.%Y}. 100% = {NORM_HOURS:g} ч в рабочий день (5-дневная неделя)").font = Font(name="Calibri", size=12, bold=True)
     computed = {id(p): [col[2](p) for col in columns] for p in data.people}
     scale = _bar_scale([v for vals in computed.values() for v, _s in vals if isinstance(v, float)])
-    row = 3
+    # ONE table per sheet (so that Excel's filter works on all of it): a single header row, the offices follow one
+    # another and are told apart by the "Office" column (the filter on it picks an office) and a heavier line.
+    hr_ = 3
+    heads = [(_C_OFFICE, "Office"), (_C_DEP, "Dep"), (_C_N, "N"), (_C_JOB, "Job Title"), (_C_NAME, "Employee")]
+    for col, text in heads:
+        c = ws.cell(row=hr_, column=col, value=text)
+        c.fill, c.font, c.alignment, c.border = PatternFill("solid", fgColor=_BLUE), _WHITE_BOLD, _CENTER, _BORDER
+    for i, spec in enumerate(columns):
+        col = _C_FIRST + i
+        ws.column_dimensions[get_column_letter(col)].width = 11 if len(columns) > 14 else 15
+        c = ws.cell(row=hr_, column=col, value=f"{spec[0]}\n{spec[1]}")
+        c.fill, c.font, c.alignment, c.border = PatternFill("solid", fgColor=_BLUE), _WHITE_BOLD, _CENTER, _BORDER
+    ws.row_dimensions[hr_].height = 34
+    first_data = hr_ + 1
+    r = first_data
+    heavy = Side(style="medium", color="1F3864")
     for office in data.offices:
         people = [p for p in data.people if p.employee.office == office]
-        ws.cell(row=row, column=_C_DEP, value=office_labels.get(office) or f"Отработанные часы: {office}").font = Font(name="Calibri", size=11, bold=True)
-        ws.merge_cells(start_row=row, start_column=_C_DEP, end_row=row, end_column=_C_NAME)
-        h1, h2 = row + 1, row + 2
-        for col, text in ((_C_DEP, "Dep"), (_C_N, "N"), (_C_JOB, "Job Title"), (_C_NAME, "Employee")):
-            ws.cell(row=h1, column=col, value=text)
-            ws.merge_cells(start_row=h1, start_column=col, end_row=h2, end_column=col)
-            for r in (h1, h2):
-                c = ws.cell(row=r, column=col)
-                c.fill, c.font, c.alignment, c.border = PatternFill("solid", fgColor=_BLUE), _WHITE_BOLD, _CENTER, _BORDER
-        for i, spec in enumerate(columns):
-            top, sub = spec[0], spec[1]
-            col = _C_FIRST + i
-            ws.column_dimensions[get_column_letter(col)].width = 11 if len(columns) > 14 else 15
-            ws.cell(row=h1, column=col, value=top)
-            ws.cell(row=h2, column=col, value=sub)
-            for r in (h1, h2):
-                c = ws.cell(row=r, column=col)
-                c.fill, c.alignment, c.border = PatternFill("solid", fgColor=_BLUE if r == h1 else _SUBHEAD), _CENTER, _BORDER
-                c.font = _WHITE_BOLD if r == h1 else Font(name="Calibri", size=9, bold=True, color="1F3864")
-        ws.row_dimensions[h1].height = 32
-        first_data = h2 + 1
-        r = first_data
         for n, p in enumerate(people, start=1):
             e = p.employee
-            for col, value in ((_C_DEP, e.dep), (_C_N, n), (_C_JOB, e.job_title), (_C_NAME, e.full_name)):
+            for col, value in ((_C_OFFICE, office), (_C_DEP, e.dep), (_C_N, n), (_C_JOB, e.job_title), (_C_NAME, e.full_name)):
                 c = ws.cell(row=r, column=col, value=value)
                 c.alignment = Alignment(horizontal="center", vertical="center", text_rotation=0)
                 c.border = _BORDER
             for i, (value, status) in enumerate(computed[id(p)]):
                 c = ws.cell(row=r, column=_C_FIRST + i)
-                if isinstance(value, float):
+                if isinstance(value, float) and status in ("vacation", "sick"):
+                    # a vacation / sick day on which the person did work: "V 125%" in green / "S 40%" in red
+                    c.value = value
+                    c.number_format = '"V "0%' if status == "vacation" else '"S "0%'
+                    c.font = Font(name="Calibri", size=11, bold=True, color=_FONT_V if status == "vacation" else _FONT_S)
+                elif isinstance(value, float):
                     c.value, c.number_format = value, "0%"
                     c.font = Font(name="Calibri", size=11, bold=True)
                 elif isinstance(value, str):
@@ -253,22 +252,30 @@ def _sheet(wb: Workbook, title: str, data: HoursData, columns: list, office_labe
                 fill = _STATUS_FILL.get(status or "")
                 if fill:
                     c.fill = PatternFill("solid", fgColor=fill)
+            if n == 1 and r > first_data:      # a heavier line between the offices
+                for col in range(_C_OFFICE, _C_FIRST + len(columns)):
+                    c = ws.cell(row=r, column=col)
+                    b0 = c.border
+                    c.border = Border(left=b0.left, right=b0.right, bottom=b0.bottom, top=heavy)
             r += 1
-        last_data = r - 1
+    last_data = r - 1
+    if last_data >= first_data:
+        last_col = get_column_letter(_C_FIRST + len(columns) - 1)
+        ws.auto_filter.ref = f"A{hr_}:{last_col}{last_data}"
         for i, spec in enumerate(columns):
             letter = get_column_letter(_C_FIRST + i)
-            if people and (len(spec) < 4 or spec[3]):
+            if len(spec) < 4 or spec[3]:
                 ws.conditional_formatting.add(
                     f"{letter}{first_data}:{letter}{last_data}",
                     DataBarRule(start_type="num", start_value=0, end_type="num", end_value=scale, color="9DC3E6", showValue=True),
                 )
-        row = last_data + 2
-    c = ws.cell(row=row, column=_C_DEP, value=note)
+    row = max(last_data, hr_) + 2
+    c = ws.cell(row=row, column=_C_OFFICE, value=note)
     c.font = Font(name="Calibri", size=9, italic=True, color="595959")
     c.alignment = Alignment(wrap_text=True, vertical="top")
-    ws.merge_cells(start_row=row, start_column=_C_DEP, end_row=row, end_column=min(_C_FIRST + len(columns) - 1, _C_FIRST + 12))
-    ws.row_dimensions[row].height = 64
-    ws.freeze_panes = ws.cell(row=3, column=_C_FIRST)
+    ws.merge_cells(start_row=row, start_column=_C_OFFICE, end_row=row, end_column=min(_C_FIRST + len(columns) - 1, _C_FIRST + 12))
+    ws.row_dimensions[row].height = 78
+    ws.freeze_panes = ws.cell(row=hr_ + 1, column=_C_FIRST)
     ws.page_setup.orientation = "landscape"
     ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
     ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
@@ -282,7 +289,7 @@ def build_workbook(data: HoursData, office_labels: Optional[dict] = None) -> Wor
         "Процент = отработанные часы (по данным агента: офис + удалёнка вместе, по местному времени офиса) / норма. "
         f"Норма — {NORM_HOURS:g} ч за каждый рабочий день пн–пт, кроме праздников офиса, дней с отметкой отпуска, больничного или командировки "
         "и дней до даты начала работы (они показаны статусом). Больше 100% — переработка (в т. ч. работа в выходные и праздники), это нормально; "
-        "шкала в ячейке — от 0 до максимума листа. Сегодняшний и будущие дни в итоги не входят (день ещё не закончен)."
+        "шкала в ячейке — от 0 до максимума листа. Если в день отпуска или больничного человек всё же работал, в ячейке «V 125%» (зелёным) или «S 40%» (красным); эти часы входят в итоги как переработка. Фильтры по колонкам включены (офис — колонка Office). Сегодняшний и будущие дни в итоги не входят (день ещё не закончен)."
     )
     sheets_made = 0
     n_days = (data.end - data.start).days + 1
@@ -292,6 +299,8 @@ def build_workbook(data: HoursData, office_labels: Optional[dict] = None) -> Wor
         for d in days:
             def fn(p, d=d):
                 info = p.days[d]
+                if info.status in ("vacation", "sick") and info.hours >= 0.05:
+                    return info.hours / NORM_HOURS, info.status          # "V 125%" green / "S 40%" red
                 if info.status in _STATUS_FILL:
                     return REPORT_LABELS.get(info.status, info.status.title()) if info.status != "before" else "", info.status
                 if info.status == "weekend":
