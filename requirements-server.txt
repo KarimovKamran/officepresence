@@ -3,3 +3,4 @@
 Flask>=3.1
 gunicorn>=23.0
 openpyxl>=3.1
+Pillow>=10.0   # optional: shrinks the photos uploaded on the "Наша команда" page (without it a photo must be <= 1.5 MB)

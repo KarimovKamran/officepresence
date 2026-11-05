@@ -33,6 +33,9 @@
             <a href="{{ url_for('hr_page') }}" class="{{ 'active' if request.endpoint in ('hr_page', 'hr_export', 'hr_summary') else '' }}">{{ _('HR-календарь') }}</a>
             {% if session.get('role') == 'hr' %}<a href="{{ url_for('hr_employees_page') }}" class="{{ 'active' if request.endpoint in ('hr_employees_page', 'hr_employee_edit') else '' }}">{{ _('Сотрудники') }}</a>{% endif %}
             {% endif %}
+            {% if session.get('role') in ('admin', 'hr') or (session.get('role') == 'assistant' and not session.get('offices')) %}
+            <a href="{{ url_for('team_page') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('team_') else '' }}">{{ _('Наша команда') }}</a>
+            {% endif %}
             {% if session.get('role') == 'admin' or (session.get('role') != 'hr' and not session.get('offices')) %}
             <a href="{{ url_for('logs_page') }}" class="{{ 'active' if request.endpoint == 'logs_page' else '' }}">{{ _('Логи') }}</a>
             {% endif %}

@@ -163,7 +163,8 @@ def create_app(settings: Settings | None = None) -> Flask:
         if session.get("role") != "hr":
             return None
         endpoint = request.endpoint or ""
-        if endpoint.startswith("hr_") or endpoint in _HR_OPEN_ENDPOINTS:
+        # the HR role also edits "Наша команда" (team_*) and may open the published page (public_team*)
+        if endpoint.startswith(("hr_", "team_", "public_team")) or endpoint in _HR_OPEN_ENDPOINTS:
             return None
         if request.method == "GET":
             return redirect(url_for("hr_page"))
@@ -192,7 +193,7 @@ def create_app(settings: Settings | None = None) -> Flask:
             # page for an assistant.
             if not (next_url.startswith("/") and not next_url.startswith("//") and "\\" not in next_url):
                 next_url = ""
-            allowed_next = ("/hr",) if user["role"] == "hr" else ("/attendance", "/employees", "/calendar", "/hr")
+            allowed_next = ("/hr", "/team") if user["role"] == "hr" else ("/attendance", "/employees", "/calendar", "/hr", "/team")
             if user["role"] != "admin" and next_url and not next_url.startswith(allowed_next):
                 next_url = ""
             if user["role"] == "assistant" and next_url.startswith("/hr"):
@@ -648,6 +649,13 @@ def create_app(settings: Settings | None = None) -> Flask:
     from server.public_calendar import register_public_calendar  # noqa: E402
 
     register_public_calendar(app, settings=settings, repository=repository, store=store)
+
+    from server.public_team import register_public_team  # noqa: E402
+    from server.team import TeamStore, register_team_routes  # noqa: E402
+
+    team = TeamStore(settings.database_path)
+    register_team_routes(app, settings=settings, repository=repository, store=store, team=team, login_required=login_required)
+    register_public_team(app, settings=settings, store=store, team=team)
 
     return app
 

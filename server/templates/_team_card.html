@@ -1,0 +1,46 @@
+{# One card of "Наша команда". edit=True: the editor (tools, badges, hidden cards); otherwise the published page. #}
+{% macro card(it, edit=False, first=False, last=False) -%}
+{% set m = it.m %}
+<article class="tc{{ ' tc-edit' if edit else '' }}{{ ' tc-off' if edit and (not m.show_public or it.gone) else '' }}" id="m{{ m.id }}" tabindex="0"
+         data-search="{{ (m.full_name ~ ' ' ~ m.note ~ ' ' ~ m.job_title ~ ' ' ~ m.description ~ ' ' ~ m.email ~ ' ' ~ it.city)|lower }}">
+    <div class="tc-top">
+        <div class="tc-ph">
+            {% if m.has_photo %}
+            <img src="{{ url_for('team_photo' if edit else 'public_team_photo', member_id=m.id, v=m.photo_ver) }}" alt="{{ m.full_name }}" loading="lazy" decoding="async">
+            {% else %}
+            <span class="tc-ph-empty">{{ (m.full_name.split()|map('first')|list)[:2]|join('') }}</span>
+            {% endif %}
+        </div>
+        <div class="tc-id">
+            <div class="tc-name">{{ m.full_name }}{% if m.note %} <span class="tc-note">— {{ m.note }}</span>{% endif %}</div>
+            {% if m.job_title %}<div class="tc-title">{{ m.job_title }}</div>{% endif %}
+        </div>
+    </div>
+    {% if m.description %}<p class="tc-desc">{{ m.description }}</p>{% endif %}
+    <div class="tc-contacts">
+        {% if m.email %}<a href="mailto:{{ m.email }}">{{ m.email }}</a>{% endif %}
+        {% for p in m.phones %}<span>{{ p }}</span>{% endfor %}
+        {% if m.messenger %}<span>{{ m.messenger }}</span>{% endif %}
+        {% if it.city %}<span class="tc-city">{{ it.city }}</span>{% endif %}
+    </div>
+    {% if edit %}
+    <div class="tc-tools">
+        <a href="{{ url_for('team_member_edit', member_id=m.id) }}" class="tc-edit-link">{{ _('Изменить') }}</a>
+        <form method="post" action="{{ url_for('team_member_move', member_id=m.id) }}" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" name="dir" value="up" class="link-button" title="{{ _('Сдвинуть раньше') }}" aria-label="{{ _('Сдвинуть раньше') }}" {{ 'disabled' if first else '' }}>◀</button>
+            <button type="submit" name="dir" value="down" class="link-button" title="{{ _('Сдвинуть позже') }}" aria-label="{{ _('Сдвинуть позже') }}" {{ 'disabled' if last else '' }}>▶</button>
+        </form>
+        {% if not m.show_public %}<span class="tc-badge">{{ _('не на публичной странице') }}</span>{% endif %}
+        {% if it.gone %}<span class="tc-badge tc-badge-warn" title="{{ _('Привязанный сотрудник скрыт или удалён — карточка на публичной странице не показывается') }}">{{ _('сотрудник скрыт/удалён') }}</span>
+        {% elif it.emp %}<span class="tc-badge tc-badge-ok" title="{{ it.emp.full_name }}">{{ _('привязана') }}</span>{% endif %}
+    </div>
+    {% endif %}
+</article>
+{%- endmacro %}
+
+{% macro grid(items, edit=False) -%}
+<div class="tc-grid">
+    {% for it in items %}{{ card(it, edit, loop.first, loop.last) }}{% endfor %}
+</div>
+{%- endmacro %}

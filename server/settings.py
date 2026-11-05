@@ -189,6 +189,8 @@ class Settings:
     # "enabled" (default true), "show_sick" (default false: sick leave appears as a neutral
     # "Отсутствует" because it is health information), "offices" (default null = every office).
     public_calendar: dict = None
+    # The login-free "Наша команда" page (/public/team, server/public_team.py). Keys: "enabled" (default true).
+    public_team: dict = None
     # Options of the "Сводка дня (Word)" button of the assistants' calendar (server/daily_summary.py);
     # all optional, see _load_daily_summary.
     daily_summary: dict = None
@@ -243,6 +245,7 @@ def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
         office_day_min_hours=float(raw.get("office_day_min_hours", 1.0)),
         api_tokens=api_tokens,
         public_calendar=public_calendar,
+        public_team=_load_public_team(raw),
         daily_summary=daily_summary,
         workday_start=workday_start,
         work_start_report=work_start_report,
@@ -376,6 +379,15 @@ def _load_public_calendar(raw: dict, office_names: list[str]) -> dict:
         "show_sick": bool(cfg.get("show_sick", False)),
         "offices": offices,
     }
+
+
+def _load_public_team(raw: dict) -> dict:
+    cfg = raw.get("public_team")
+    if cfg is None:
+        cfg = {}
+    if not isinstance(cfg, dict):
+        raise RuntimeError("config.json: \"public_team\" must be an object, e.g. {\"enabled\": true}.")
+    return {"enabled": bool(cfg.get("enabled", True))}
 
 
 def _load_daily_summary(raw: dict) -> dict:

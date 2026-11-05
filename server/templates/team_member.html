@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}{{ member.full_name if member else _('Новый сотрудник') }} — OfficePresence{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>{{ member.full_name if member else _('Новый сотрудник') }}</h1>
+    <p><a href="{{ url_for('team_page') }}{{ ('#m' ~ member.id) if member else '' }}">{{ _('← К странице «Наша команда»') }}</a></p>
+</div>
+
+<form method="post" enctype="multipart/form-data" class="stack-form" action="{{ url_for('team_member_save', member_id=member.id) if member else url_for('team_member_create') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>{{ _('Имя и фамилия') }} <input type="text" name="full_name" value="{{ member.full_name if member else '' }}" maxlength="120" required></label>
+    <label>{{ _('Пометка к имени (например, «в декрете»)') }} <input type="text" name="note" value="{{ member.note if member else '' }}" maxlength="60"></label>
+    <label>{{ _('Должность') }} <input type="text" name="job_title" value="{{ member.job_title if member else '' }}" maxlength="160"></label>
+    <label>{{ _('Практика / чем занимается') }}
+        <textarea name="description" rows="4" maxlength="1200">{{ member.description if member else '' }}</textarea>
+    </label>
+    <label>{{ _('E-mail') }} <input type="text" name="email" value="{{ member.email if member else '' }}" maxlength="120" placeholder="name@whitesquarepartners.com"></label>
+    <label>{{ _('Телефоны (каждый с новой строки)') }}
+        <textarea name="phone" rows="2" maxlength="160">{{ member.phone if member else '' }}</textarea>
+    </label>
+    <label>{{ _('Мессенджер (например, @username)') }} <input type="text" name="messenger" value="{{ member.messenger if member else '' }}" maxlength="80"></label>
+    <label>{{ _('Город') }}
+        <input type="text" name="city" value="{{ member.city if member else '' }}" list="team-cities" maxlength="60">
+        <datalist id="team-cities">{% for c in cities %}<option value="{{ c }}">{% endfor %}</datalist>
+    </label>
+    <label>{{ _('Раздел') }}
+        <select name="section_id">
+            <option value="">{{ _('— без раздела —') }}</option>
+            {% for top, kids in sections %}
+            <option value="{{ top.id }}" {{ 'selected' if top.id == section_id else '' }}>{{ top.name }}</option>
+            {% for kid in kids %}<option value="{{ kid.id }}" {{ 'selected' if kid.id == section_id else '' }}>&nbsp;&nbsp;&nbsp;— {{ kid.name }}</option>{% endfor %}
+            {% endfor %}
+        </select>
+    </label>
+    {% if member %}<label>{{ _('Порядок в разделе (меньше — раньше)') }} <input type="number" name="sort_order" value="{{ member.sort_order }}"></label>{% endif %}
+    <label>{{ _('Сотрудник из списка «Сотрудники» (по нему берётся офис; если его скроют или удалят, карточка уйдёт с опубликованной страницы)') }}
+        <select name="employee_id">
+            <option value="">{{ _('— не привязан —') }}</option>
+            {% for e in employees %}
+            <option value="{{ e.id }}" {{ 'selected' if member and member.employee_id == e.id else '' }} {{ 'disabled' if e.id in taken else '' }}>{{ e.full_name }} ({{ e.office }}){{ '' if e.active else ' — ' ~ _('скрыт') }}{{ ' — ' ~ _('уже у «{name}»', name=taken[e.id]) if e.id in taken else '' }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <label class="check"><input type="checkbox" name="show_public" value="1" {{ 'checked' if (member is none or member.show_public) else '' }}> {{ _('Показывать на опубликованной странице') }}</label>
+
+    <fieldset class="team-photo-field">
+        <legend>{{ _('Фото') }}</legend>
+        {% if member and member.has_photo %}<img class="team-photo-prev" src="{{ url_for('team_photo', member_id=member.id, v=member.photo_ver) }}" alt="">{% endif %}
+        <input type="file" name="photo" accept="image/jpeg,image/png,image/webp">
+        <p class="muted small">{{ _('JPEG, PNG или WebP; лучше портрет с головой и плечами. Большое фото сожмётся автоматически (если на сервере есть Pillow), иначе файл должен быть не больше 1,5 МБ.') }}</p>
+        {% if member and member.has_photo %}<label class="check"><input type="checkbox" name="remove_photo" value="1"> {{ _('Удалить текущее фото') }}</label>{% endif %}
+    </fieldset>
+    <button type="submit">{{ _('Сохранить') }}</button>
+</form>
+
+{% if member %}
+<h2>{{ _('Удаление') }}</h2>
+<form method="post" action="{{ url_for('team_member_delete', member_id=member.id) }}" class="stack-form danger-zone">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <p class="muted">{{ _('Карточка и фото будут удалены безвозвратно. Если человек уходит ненадолго, лучше снять галочку «Показывать на опубликованной странице».') }}</p>
+    <label class="check"><input type="checkbox" name="confirm" value="1" required> {{ _('Да, удалить «{name}»', name=member.full_name) }}</label>
+    <button type="submit" class="btn-danger">{{ _('Удалить карточку') }}</button>
+</form>
+{% endif %}
+{% endblock %}

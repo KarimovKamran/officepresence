@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_team_card.html" import grid with context %}
+{% block title %}{{ _('Наша команда') }} — OfficePresence{% endblock %}
+{% block head %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block container_class %}wide{% endblock %}
+{% block content %}
+<div class="page-header team-head">
+    <div>
+        <h1>{{ _('Наша команда') }}</h1>
+        <p class="muted">{{ _('Наведите курсор на сотрудника (или коснитесь карточки), чтобы увеличить фото и информацию.') }}</p>
+    </div>
+    <span class="internal-tag">{{ _('Только для внутреннего использования') }}</span>
+</div>
+
+<div class="team-bar">
+    <input type="search" id="team-search" class="hol-name" placeholder="{{ _('Поиск: имя, должность, практика, город') }}" autocomplete="off" aria-label="{{ _('Поиск: имя, должность, практика, город') }}">
+    <span class="muted small" id="team-count" data-total="{{ total }}">{{ _('Показано: {n}', n=total) }}</span>
+</div>
+
+{% if not tree %}<p class="muted">{{ _('Страница пока пуста.') }}</p>{% endif %}
+{% for block in tree %}
+<section class="ts">
+    {% if block.section.name %}<h2 class="ts-h">{{ block.section.name }}</h2>{% endif %}
+    {% if block.members %}{{ grid(block.members) }}{% endif %}
+    {% for child in block.children %}
+    <section class="ts-sub">
+        <h3 class="ts-h2">{{ child.section.name }}</h3>
+        {{ grid(child.members) }}
+    </section>
+    {% endfor %}
+</section>
+{% endfor %}
+<p class="muted small team-empty" id="team-none" hidden>{{ _('Ничего не найдено.') }}</p>
+<script>window.TEAM_COUNT_TEXT = {{ _('Показано: {n}')|tojson }};</script>
+<script src="{{ url_for('static', filename='team.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Разделы страницы «Наша команда»') }} — OfficePresence{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>{{ _('Разделы страницы «Наша команда»') }}</h1>
+    <p><a href="{{ url_for('team_page') }}">{{ _('← К странице «Наша команда»') }}</a></p>
+    <p class="muted">{{ _('Раздел — это заголовок на странице («Команда Legal», «IT»). Бывает раздел и подраздел внутри него; порядок задаётся числом (меньше — выше).') }}</p>
+</div>
+
+<div class="team-sec-list">
+    {% for sec, level in rows %}
+    <div class="team-sec-item">
+            <form method="post" action="{{ url_for('team_sections_save') }}" class="inline-form team-sec-row">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="id" value="{{ sec.id }}">
+                <input type="text" name="name" value="{{ sec.name }}" maxlength="80" required aria-label="{{ _('Название') }}" class="{{ 'team-sec-sub' if level else '' }}">
+                <select name="parent_id" aria-label="{{ _('Внутри раздела') }}">
+                    <option value="">{{ _('— верхний уровень —') }}</option>
+                    {% for t2, _k in tree if t2.id != sec.id %}<option value="{{ t2.id }}" {{ 'selected' if sec.parent_id == t2.id else '' }}>{{ t2.name }}</option>{% endfor %}
+                </select>
+                <input type="number" name="sort_order" value="{{ sec.sort_order }}" aria-label="{{ _('Порядок') }}" class="team-sec-order">
+                <span class="muted small" title="{{ _('Людей') }}">{{ counts.get(sec.id, 0) }} {{ _('чел.') }}</span>
+                <button type="submit" name="action" value="save">{{ _('Сохранить') }}</button>
+                <button type="submit" name="action" value="delete" class="link-button" {{ 'disabled' if counts.get(sec.id, 0) or (level == 0 and sec.id in has_kids) else '' }}>{{ _('Удалить') }}</button>
+            </form>
+    </div>
+    {% endfor %}
+</div>
+
+<h2>{{ _('Новый раздел') }}</h2>
+<form method="post" action="{{ url_for('team_sections_save') }}" class="inline-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="add">
+    <input type="text" name="name" maxlength="80" required placeholder="{{ _('Название') }}" aria-label="{{ _('Название') }}">
+    <select name="parent_id" aria-label="{{ _('Внутри раздела') }}">
+        <option value="">{{ _('— верхний уровень —') }}</option>
+        {% for top, _k in tree %}<option value="{{ top.id }}">{{ top.name }}</option>{% endfor %}
+    </select>
+    <button type="submit">{{ _('Добавить раздел') }}</button>
+</form>
+{% endblock %}
