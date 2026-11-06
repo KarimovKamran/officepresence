@@ -567,4 +567,13 @@ EN = {
     'Нечего отменять.': 'Nothing to cancel.',
     'Самообслуживание: отпуск запланирован сотрудником': 'Self-service: vacation planned by the employee',
     'Самообслуживание: плановый отпуск отменён': 'Self-service: planned vacation cancelled',
+    'Запросы на отпуск от сотрудников': 'Vacation requests from employees',
+    'Сотрудники сами отметили плановый отпуск на странице «Мой отпуск». В календаре он стоит как «PV».': 'Employees marked planned vacation themselves on the "My vacation" page. It shows in the calendar as "PV".',
+    'Отметить все просмотренными': 'Mark all as seen',
+    'Запросил отпуск': 'Requested vacation',
+    'Отменил плановый отпуск': 'Cancelled planned vacation',
+    'дней': 'days',
+    'Показать в календаре': 'Show in calendar',
+    'Просмотрено': 'Seen',
+    'Новые запросы на отпуск от сотрудников': 'New vacation requests from employees',
 }

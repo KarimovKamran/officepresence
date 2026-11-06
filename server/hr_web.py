@@ -123,6 +123,24 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
         return {str(k): v for k, v in res.items()}
 
     # ------------------------------------------------------------------ page
+    # the red badge on «HR-календарь» in the menu: requests from the self-service page nobody has looked at yet
+    app.jinja_env.globals["vac_unseen_count"] = lambda: store.vac_requests_unseen_count()
+
+    def vac_requests_view() -> list[dict]:
+        out = []
+        for r in store.vac_requests_unseen():
+            start = date.fromisoformat(r["start"])
+            out.append(
+                {
+                    **r,
+                    "start_d": start,
+                    "end_d": date.fromisoformat(r["end"]),
+                    "when": r["created_at"].astimezone(tz).strftime("%d.%m.%Y %H:%M"),
+                    "url": url_for("hr_page", year=start.year, focus=r["employee_id"], day=r["start"], to=r["end"]),
+                }
+            )
+        return out
+
     @app.get("/hr")
     @hr_required
     def hr_page():
@@ -163,8 +181,14 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
                 "note": url_for("hr_api_note"),
                 "counters": url_for("hr_api_counters"),
                 "asof": url_for("hr_api_asof"),
+                "seen": url_for("hr_api_vac_seen"),
             },
             "sk_limit": rules.sk_days,
+            "focus": {
+                "emp": _int_or_none(request.args.get("focus")),
+                "day": getattr(_parse_date(request.args.get("day")), "isoformat", lambda: "")(),
+                "to": getattr(_parse_date(request.args.get("to")), "isoformat", lambda: "")(),
+            },
         }
         return render_template(
             "hr_calendar.html",
@@ -176,6 +200,7 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
             codes=HR_CODES,
             offices=[o for o in office_names() if any(e.office == o for e in emps)],
             can_employees=True,
+            vac_requests=vac_requests_view(),
         )
 
     # ------------------------------------------------------------------ API
@@ -241,6 +266,21 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
         except ValueError as exc:
             return jsonify({"ok": False, "error": t(str(exc))}), 400
         return jsonify({"ok": True, "days": n})
+
+    @app.post("/hr/api/vac-seen")
+    @hr_required
+    def hr_api_vac_seen():
+        """HR has looked at requests from the self-service page: {"ids": [..]} or {"all": true}."""
+        payload = request.get_json(silent=True) or {}
+        if payload.get("all") is True:
+            ids = None
+        else:
+            raw = payload.get("ids")
+            if not isinstance(raw, list):
+                return jsonify({"ok": False, "error": t("Некорректные данные.")}), 400
+            ids = [i for i in (_int_or_none(x) for x in raw) if i is not None]
+        n = store.vac_requests_mark_seen(ids, current_user())
+        return jsonify({"ok": True, "marked": n, "left": store.vac_requests_unseen_count()})
 
     @app.get("/hr/api/counters")
     @hr_required

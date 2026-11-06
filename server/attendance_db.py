@@ -288,6 +288,20 @@ class AttendanceStore:
                     action   TEXT NOT NULL,
                     details  TEXT NOT NULL DEFAULT ''
                 );
+                -- What employees did on the self-service vacation page: a notification for HR (new until marked seen).
+                CREATE TABLE IF NOT EXISTS att_vac_requests (
+                    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                    employee_id INTEGER NOT NULL REFERENCES att_employees(id),
+                    kind        TEXT    NOT NULL,           -- 'plan' | 'cancel'
+                    start_day   TEXT    NOT NULL,
+                    end_day     TEXT    NOT NULL,
+                    days        INTEGER NOT NULL,
+                    created_at  TEXT    NOT NULL,
+                    actor       TEXT    NOT NULL DEFAULT '',
+                    seen_by     TEXT,
+                    seen_at     TEXT
+                );
+                CREATE INDEX IF NOT EXISTS ix_att_vac_requests_seen ON att_vac_requests (seen_at);
                 """
             )
 
@@ -772,6 +786,7 @@ class AttendanceStore:
         Returns (added, already planned, blocked by another mark). Never touches an existing mark."""
         now = datetime.now(timezone.utc).isoformat()
         added = already = blocked = 0
+        added_days: list[date] = []
         with self._connect() as conn:
             emp = conn.execute("SELECT full_name FROM att_employees WHERE id = ?", (employee_id,)).fetchone()
             if emp is None:
@@ -784,11 +799,17 @@ class AttendanceStore:
                         (employee_id, d.isoformat(), username, now),
                     )
                     added += 1
+                    added_days.append(d)
                 elif cur["kind"] == "pv":
                     already += 1
                 else:
                     blocked += 1
             if added:
+                conn.execute(
+                    "INSERT INTO att_vac_requests (employee_id, kind, start_day, end_day, days, created_at, actor) "
+                    "VALUES (?, 'plan', ?, ?, ?, ?, ?)",
+                    (employee_id, min(added_days).isoformat(), max(added_days).isoformat(), added, now, username),
+                )
                 conn.execute(
                     "INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, 'self-plan', ?)",
                     (now, username, f"{emp['full_name']}: {min(days).isoformat()}..{max(days).isoformat()}, дней: {added}"
@@ -801,20 +822,77 @@ class AttendanceStore:
         put under review) from `days`. The HR notes are left. Returns how many days were removed."""
         now = datetime.now(timezone.utc).isoformat()
         removed = 0
+        removed_days: list[date] = []
         with self._connect() as conn:
             emp = conn.execute("SELECT full_name FROM att_employees WHERE id = ?", (employee_id,)).fetchone()
             if emp is None:
                 raise ValueError("Сотрудник не найден.")
             for d in days:
-                removed += conn.execute(
+                n = conn.execute(
                     "DELETE FROM att_absences WHERE employee_id = ? AND day = ? AND kind = 'pv'", (employee_id, d.isoformat())
                 ).rowcount
+                removed += n
+                if n:
+                    removed_days.append(d)
             if removed:
+                conn.execute(
+                    "INSERT INTO att_vac_requests (employee_id, kind, start_day, end_day, days, created_at, actor) "
+                    "VALUES (?, 'cancel', ?, ?, ?, ?, ?)",
+                    (employee_id, min(removed_days).isoformat(), max(removed_days).isoformat(), removed, now, username),
+                )
                 conn.execute(
                     "INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, 'self-plan-clear', ?)",
                     (now, username, f"{emp['full_name']}: {min(days).isoformat()}..{max(days).isoformat()}, дней: {removed}"),
                 )
         return removed
+
+    # ------------------------------------------------------------------ requests from the self-service page
+    def vac_requests_unseen(self) -> list[dict]:
+        """Not yet acknowledged by HR, the newest first. Employees deleted since are skipped."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT r.id, r.employee_id, e.full_name, e.office, r.kind, r.start_day, r.end_day, r.days, r.created_at "
+                "FROM att_vac_requests r JOIN att_employees e ON e.id = r.employee_id "
+                "WHERE r.seen_at IS NULL ORDER BY r.id DESC LIMIT 200"
+            ).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "employee_id": r["employee_id"],
+                "name": r["full_name"],
+                "office": r["office"],
+                "kind": r["kind"],
+                "start": r["start_day"],
+                "end": r["end_day"],
+                "days": r["days"],
+                "created_at": datetime.fromisoformat(r["created_at"]),
+            }
+            for r in rows
+        ]
+
+    def vac_requests_unseen_count(self) -> int:
+        with self._connect() as conn:
+            return conn.execute(
+                "SELECT COUNT(*) FROM att_vac_requests r JOIN att_employees e ON e.id = r.employee_id WHERE r.seen_at IS NULL"
+            ).fetchone()[0]
+
+    def vac_requests_mark_seen(self, ids: Optional[list[int]], username: str) -> int:
+        """Acknowledge the given requests (None = all). Returns how many were marked."""
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            if ids is None:
+                cur = conn.execute(
+                    "UPDATE att_vac_requests SET seen_by = ?, seen_at = ? WHERE seen_at IS NULL", (username, now)
+                )
+            else:
+                if not ids:
+                    return 0
+                marks = ",".join("?" * len(ids))
+                cur = conn.execute(
+                    f"UPDATE att_vac_requests SET seen_by = ?, seen_at = ? WHERE seen_at IS NULL AND id IN ({marks})",
+                    (username, now, *ids),
+                )
+            return cur.rowcount
 
     # ------------------------------------------------------------------ holidays
     def get_holidays(self, start: date, end: date) -> dict[tuple[str, date], str]:

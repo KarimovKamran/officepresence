@@ -8,6 +8,28 @@
     <p class="muted">{{ _('Год целиком, как в Excel-таблице отпусков: строка на человека, код в каждом дне, счётчики отпуска у имени, итог после каждого месяца. Правая кнопка мыши по дню (или по дням, выделенным протяжкой) открывает меню статусов и примечаний; можно выбрать статус в палитре и кликать или протягивать по дням.') }}</p>
 </div>
 
+{% if vac_requests %}
+<div class="vr-box" id="vr-box" role="status">
+    <div class="vr-head">
+        <b>{{ _('Запросы на отпуск от сотрудников') }}: <span id="vr-n">{{ vac_requests|length }}</span></b>
+        <span class="muted">{{ _('Сотрудники сами отметили плановый отпуск на странице «Мой отпуск». В календаре он стоит как «PV».') }}</span>
+        <button type="button" class="nav-btn" id="vr-all">{{ _('Отметить все просмотренными') }}</button>
+    </div>
+    <ul class="vr-list">
+        {% for r in vac_requests %}
+        <li class="vr-item vr-{{ r.kind }}" data-id="{{ r.id }}">
+            <span class="vr-tag">{% if r.kind == 'plan' %}{{ _('Запросил отпуск') }}{% else %}{{ _('Отменил плановый отпуск') }}{% endif %}</span>
+            <b class="vr-name">{{ r.name }}</b>
+            <span class="vr-period">{{ r.start_d.strftime('%d.%m.%Y') }}{% if r.end_d != r.start_d %} – {{ r.end_d.strftime('%d.%m.%Y') }}{% endif %} · {{ _('дней') }}: {{ r.days }}</span>
+            <span class="muted vr-when">{{ r.when }}</span>
+            <a class="nav-btn" href="{{ r.url }}">{{ _('Показать в календаре') }}</a>
+            <button type="button" class="nav-btn vr-seen">{{ _('Просмотрено') }}</button>
+        </li>
+        {% endfor %}
+    </ul>
+</div>
+{% endif %}
+
 <div class="cal-nav">
     <div class="cal-jump">
         <a class="nav-btn" href="{{ url_for('hr_page', year=year - 1) }}">{{ _('‹ {year}', year=year - 1) }}</a>
@@ -472,6 +494,44 @@
     // opening the current year: put today next to the frozen columns, otherwise start from January
     wrap.scrollLeft = 0;
     if (D.today.slice(0, 4) === String(Y)) scrollToToday();
+
+    // ------------------------------------------------------- requests from the self-service page
+    (function () {
+        var box = document.getElementById('vr-box');
+        function left(n) {
+            var el = document.getElementById('vr-n'); if (el) el.textContent = n;
+            var b = document.querySelector('.nav-badge'); if (b) { if (n > 0) b.textContent = n; else b.remove(); }
+            if (box && n <= 0) box.remove();
+        }
+        if (box) {
+            box.addEventListener('click', function (ev) {
+                var all = ev.target.closest('#vr-all'), one = ev.target.closest('.vr-seen');
+                if (!all && !one) return;
+                var li = one && one.closest('.vr-item');
+                post(D.urls.seen, all ? { all: true } : { ids: [+li.dataset.id] }).then(function (res) {
+                    if (!res.ok) { say(res.error || 'Error', true); return; }
+                    if (li) li.remove(); else box.querySelectorAll('.vr-item').forEach(function (x) { x.remove(); });
+                    left(res.left);
+                });
+            });
+        }
+        // «Показать в календаре»: scroll to the person and the days, flash them
+        var f = D.focus || {};
+        if (f.emp && f.day) {
+            var tr = table.querySelector('tbody tr[data-emp="' + f.emp + '"]');
+            if (tr && tr.hidden) tr.hidden = false;
+            var a = days.indexOf(f.day), b = f.to ? days.indexOf(f.to) : a; if (b < a) b = a;
+            if (tr && a >= 0) {
+                var td = tr.querySelector('td.cell[data-i="' + a + '"]');
+                var sticky = 0; ['name-col', 'c-ent', 'c-used', 'c-plan', 'c-rest'].forEach(function (c) { sticky += table.querySelector('th.' + c).offsetWidth; });
+                if (td) wrap.scrollLeft = Math.max(0, td.offsetLeft - sticky - 20);
+                tr.scrollIntoView({ block: 'center' });
+                tr.classList.add('vr-flash');
+                for (var i = a; i <= b; i++) { var c = tr.querySelector('td.cell[data-i="' + i + '"]'); if (c) c.classList.add('vr-flash-cell'); }
+                setTimeout(function () { tr.classList.remove('vr-flash'); tr.querySelectorAll('.vr-flash-cell').forEach(function (c) { c.classList.remove('vr-flash-cell'); }); }, 6000);
+            }
+        }
+    })();
 })();
 </script>
 <script src="{{ url_for('static', filename='rowhl.js') }}"></script>
