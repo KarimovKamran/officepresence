@@ -657,6 +657,10 @@ def create_app(settings: Settings | None = None) -> Flask:
     register_team_routes(app, settings=settings, repository=repository, store=store, team=team, login_required=login_required)
     register_public_team(app, settings=settings, store=store, team=team)
 
+    from server.surveys import register_survey_routes  # noqa: E402
+
+    register_survey_routes(app, settings=settings, admin_required=admin_required)
+
     return app
 
 

@@ -124,8 +124,12 @@ def create_self_app(settings: Settings | None = None) -> Flask:
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     app.secret_key = hmac.new(settings.web_secret_key.encode("utf-8"), b"officepresence-self-vacation", hashlib.sha256).hexdigest()
     register_i18n(app)
+    # The survey form (a page on the portal) posts its answers here: POST /survey/api/submit/<id>, see server/surveys.py.
+    from server.surveys import register_survey_receiver  # noqa: E402
+
+    register_survey_receiver(app, settings=settings)
     if not cfg["enabled"]:
-        return app  # no routes: everything is 404
+        return app  # no vacation page: everything but the survey intake is 404
 
     store = AttendanceStore(settings.database_path)
     repository = PresenceRepository(settings.database_path, office_groups=settings.office_groups, default_timezone=settings.timezone)
@@ -142,7 +146,7 @@ def create_self_app(settings: Settings | None = None) -> Flask:
 
     @app.before_request
     def _check_csrf():
-        if request.method != "POST":
+        if request.method != "POST" or request.endpoint == "survey_submit":   # the survey comes from another site: it has its own Origin check
             return None
         sent = request.form.get("csrf_token") or ""
         expected = session.get("csrf_token") or ""

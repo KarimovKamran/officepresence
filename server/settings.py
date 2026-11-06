@@ -197,6 +197,11 @@ class Settings:
     # "identify_window_minutes" (60: how fresh the last packet of the computer must be), "max_days" (60: the longest
     # period in one request).
     self_vacation: dict = None
+    # Employee surveys (server/surveys.py). The form is a static page on ANOTHER host (office.whitesquarepartners.com) that posts the
+    # answers to the self-service program (port 8181, officepresence-self); the results page «Опросы» is admin only.
+    # Keys: "enabled" (default true), "allowed_origins" (the pages that may post, e.g. ["https://office.whitesquarepartners.com"]),
+    # "rate_limit_per_hour" (30, per address), "trusted_proxies" (addresses of a reverse proxy whose X-Forwarded-For is believed).
+    surveys: dict = None
     # Options of the "Сводка дня (Word)" button of the assistants' calendar (server/daily_summary.py);
     # all optional, see _load_daily_summary.
     daily_summary: dict = None
@@ -253,6 +258,7 @@ def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
         public_calendar=public_calendar,
         public_team=_load_public_team(raw),
         self_vacation=_load_self_vacation(raw),
+        surveys=_load_surveys(raw),
         daily_summary=daily_summary,
         workday_start=workday_start,
         work_start_report=work_start_report,
@@ -398,6 +404,40 @@ def _load_public_team(raw: dict) -> dict:
     if base and not base.lower().startswith(("http://", "https://")):
         raise RuntimeError("config.json: \"public_team.base_url\" must start with http:// or https://.")
     return {"enabled": bool(cfg.get("enabled", True)), "base_url": base}
+
+
+def _load_surveys(raw: dict) -> dict:
+    import ipaddress
+
+    cfg = raw.get("surveys")
+    if cfg is None:
+        cfg = {}
+    if not isinstance(cfg, dict):
+        raise RuntimeError("config.json: \"surveys\" must be an object, e.g. {\"allowed_origins\": [\"https://office.example.com\"]}.")
+    origins = cfg.get("allowed_origins", [])
+    if not isinstance(origins, list) or not all(isinstance(o, str) for o in origins):
+        raise RuntimeError("config.json: \"surveys.allowed_origins\" must be a list of strings.")
+    clean = []
+    for o in origins:
+        o = o.strip().rstrip("/").lower()
+        if not o.startswith(("http://", "https://")) or "/" in o.split("://", 1)[1]:
+            raise RuntimeError("config.json: \"surveys.allowed_origins\" entries look like https://office.example.com (scheme and host, no path).")
+        clean.append(o)
+    proxies = cfg.get("trusted_proxies", [])
+    if not isinstance(proxies, list):
+        raise RuntimeError("config.json: \"surveys.trusted_proxies\" must be a list of addresses.")
+    for p_ in proxies:
+        try:
+            ipaddress.ip_network(str(p_), strict=False)
+        except ValueError:
+            raise RuntimeError(f"config.json: \"surveys.trusted_proxies\": {p_!r} is not an address or network.") from None
+    try:
+        rate = int(cfg.get("rate_limit_per_hour", 30))
+    except (TypeError, ValueError):
+        raise RuntimeError("config.json: \"surveys.rate_limit_per_hour\" must be a whole number.") from None
+    if not 1 <= rate <= 100000:
+        raise RuntimeError("config.json: \"surveys.rate_limit_per_hour\" must be between 1 and 100000.")
+    return {"enabled": bool(cfg.get("enabled", True)), "allowed_origins": clean, "rate_limit_per_hour": rate, "trusted_proxies": [str(x) for x in proxies]}
 
 
 def _load_self_vacation(raw: dict) -> dict:

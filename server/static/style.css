@@ -618,3 +618,31 @@ textarea { padding: 10px 12px; border: 1px solid var(--line); border-radius: 0; 
 tr.vr-flash > td.name-col, tr.vr-flash > th.name-col { background: #ffe58a !important; }
 td.cell.vr-flash-cell { outline: 2px solid #f0b400; outline-offset: -2px; animation: vrpulse 1s ease-in-out 5; }
 @keyframes vrpulse { 50% { box-shadow: inset 0 0 0 20px rgba(240,180,0,.45); } }
+
+/* Опросы (admin): итоги анкеты */
+.so-top { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin: 4px 0 10px; }
+.so-top select { padding: 7px 10px; }
+.so-sync { margin: 0; }
+.so-status { margin: 0 0 16px; font-size: 13px; color: var(--muted, #6b6b66); }
+.so-status.so-bad { color: #b3261e; }
+.so-title { font-size: 22px; margin: 6px 0 12px; }
+.so-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.so-kpi { border: 1px solid #dcdad2; padding: 12px 14px; background: #fff; }
+.so-kpi b { display: block; font-size: 28px; font-family: Georgia, serif; font-weight: 600; }
+.so-kpi b.so-small { font-size: 15px; line-height: 1.4; }
+.so-kpi span { color: #6b6b66; font-size: 13px; }
+.so-q { border: 1px solid #dcdad2; background: #fff; padding: 14px 16px; margin-bottom: 12px; break-inside: avoid; }
+.so-q h3 { font-size: 16px; margin: 0 0 10px; } .so-q h3 span { color: #6b6b66; margin-right: 4px; }
+.so-row { display: grid; grid-template-columns: 160px 1fr; gap: 16px; align-items: end; }
+.so-avg { font: 600 34px/1 Georgia, serif; } .so-avg small { display: block; margin-top: 4px; font: 13px sans-serif; color: #6b6b66; }
+.so-hist { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; align-items: end; height: 92px; }
+.so-hist div { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; font-size: 11px; }
+.so-hist i { display: block; width: 100%; min-height: 2px; }
+.so-hist .l i { background: #b3261e; } .so-hist .m i { background: #c98a00; } .so-hist .h i { background: #2e7d4f; }
+.so-hist em { font-style: normal; font-size: 11px; }
+.so-axis { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; text-align: center; font-size: 11px; color: #6b6b66; margin-top: 3px; }
+.so-shares { font-size: 13px; color: #6b6b66; margin-top: 8px; }
+.so-q details { margin-top: 8px; } .so-q summary { cursor: pointer; font-size: 14px; }
+.so-cm { border-left: 3px solid #dcdad2; padding: 4px 10px; margin: 8px 0; white-space: pre-wrap; word-break: break-word; } .so-cm small { display: block; color: #6b6b66; }
+.so-gen { margin: 22px 0 8px; font-size: 18px; }
+@media (max-width: 600px) { .so-row { grid-template-columns: 1fr; } }
