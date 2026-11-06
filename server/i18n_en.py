@@ -549,7 +549,7 @@ EN = {
     'Отменить можно только отпуск, который вы запланировали сами. Остальное меняет HR.': 'You can only cancel a vacation you planned yourself. HR changes the rest.',
     'Запланированных отпусков пока нет.': 'No planned vacations yet.',
     'Не удалось определить адрес вашего компьютера.': 'Could not determine the address of your computer.',
-    'Ваш компьютер не найден: с него давно не приходили данные программы учёта рабочего времени. Поработайте за компьютером несколько минут и нажмите «Обновить». Если не помогает — обратитесь в IT.': 'Your computer was not found: the time-tracking program has not reported from it lately. Work at the computer for a few minutes and press "Refresh". If that does not help, contact IT.',
+    'Ваш компьютер не найден. Поработайте за компьютером несколько минут и нажмите «Обновить». Если не помогает — обратитесь в IT.': 'Your computer was not found. Work at the computer for a few minutes and press "Refresh". If that does not help, contact IT.',
     'С этого адреса недавно работали разные пользователи, поэтому определить, кто вы, нельзя. Обратитесь в IT или к HR.': 'Different users have worked from this address lately, so it is not possible to tell who you are. Contact IT or HR.',
     'Ваша учётная запись не сопоставлена с сотрудником. Обратитесь в IT или к HR.': 'Your account is not linked to an employee. Contact IT or HR.',
     'Ваша карточка сотрудника отключена. Обратитесь к HR.': 'Your employee record is switched off. Contact HR.',
