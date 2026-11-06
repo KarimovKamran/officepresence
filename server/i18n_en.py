@@ -581,12 +581,11 @@ EN = {
     'Скачать CSV (Excel)': 'Download CSV (Excel)',
     'Ответов пока нет.': 'No answers yet.',
     'ответов': 'answers',
-    'средняя по всем вопросам': 'average over all questions',
-    'общая оценка IT-команды (последний вопрос)': 'overall rating of the IT team (last question)',
     'первый и последний ответ': 'first and last answer',
     'среднее': 'average',
     'медиана': 'median',
     'Комментарии': 'Comments',
     'Общие комментарии': 'General comments',
     'Анкета лежит на портале, ответы анонимные и приходят сюда сами. Здесь они хранятся и показываются. Страница доступна только администратору.': 'The questionnaire is on the portal; answers are anonymous and arrive here by themselves. They are stored and shown here. Administrators only.',
+    'общая оценка IT-команды (из 10)': 'overall rating of the IT team (out of 10)',
 }

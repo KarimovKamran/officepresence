@@ -22,23 +22,33 @@
 {% else %}
 <div class="so-kpis">
     <div class="so-kpi"><b>{{ r.count }}</b><span>{{ _('ответов') }}</span></div>
-    <div class="so-kpi"><b>{{ '%.2f'|format(r.overall) }}</b><span>{{ _('средняя по всем вопросам') }}</span></div>
-    {% set last = r.questions[-1] %}
-    <div class="so-kpi"><b>{{ '%.2f'|format(last.avg) if last.avg is not none else '—' }}</b><span>{{ _('общая оценка IT-команды (последний вопрос)') }}</span></div>
+    <div class="so-kpi"><b>{{ '%.2f'|format(r.rating) if r.rating is not none else '—' }}</b><span>{{ _('общая оценка IT-команды (из 10)') }}</span></div>
     <div class="so-kpi"><b class="so-small">{{ r.first }}<br>{{ r.last }}</b><span>{{ _('первый и последний ответ') }}</span></div>
 </div>
 
 {% for x in r.questions %}
 <section class="so-q">
     <h3><span>{{ loop.index }}.</span> {{ x.q.text }}</h3>
+    {% if x.kind == 'choice' %}
+    <div class="so-opts">
+        {% for o in x.options %}
+        <div class="so-opt">
+            <div class="so-opt-t"><span>{{ o.label }}</span><b>{{ o.pct }}% <small>({{ o.n }})</small></b></div>
+            <div class="so-opt-b"><i class="t-{{ o.tone }}" style="width:{{ o.pct }}%"></i></div>
+        </div>
+        {% endfor %}
+    </div>
+    <div class="so-shares">{{ _('ответов') }}: {{ x.n }}</div>
+    {% else %}
     <div class="so-row">
         <div class="so-avg">{{ '%.2f'|format(x.avg) if x.avg is not none else '—' }}<small>{{ _('среднее') }} · {{ _('медиана') }} {{ '%g'|format(x.median) if x.median is not none else '—' }} · {{ _('ответов') }} {{ x.n }}</small></div>
         <div>
-            <div class="so-hist">{% for c in x.dist %}{% set v = r.scale[loop.index0] %}<div class="{{ 'l' if v <= 4 else ('m' if v <= 7 else 'h') }}" title="{{ v }}: {{ c }}"><em>{{ c if c else '' }}</em><i style="height:{{ (c / x.dist_max * 70)|round|int if x.dist_max else 0 }}px"></i></div>{% endfor %}</div>
-            <div class="so-axis">{% for v in r.scale %}<span>{{ v }}</span>{% endfor %}</div>
+            <div class="so-hist">{% for c in x.dist %}{% set v = x.scale[loop.index0] %}<div class="{{ 'l' if v <= 4 else ('m' if v <= 7 else 'h') }}" title="{{ v }}: {{ c }}"><em>{{ c if c else '' }}</em><i style="height:{{ (c / x.dist_max * 70)|round|int if x.dist_max else 0 }}px"></i></div>{% endfor %}</div>
+            <div class="so-axis">{% for v in x.scale %}<span>{{ v }}</span>{% endfor %}</div>
         </div>
     </div>
     <div class="so-shares">1–4: {{ x.low_share }}% · 8–10: {{ x.high_share }}%</div>
+    {% endif %}
     {% if x.comments %}<details><summary>{{ _('Комментарии') }}: {{ x.comments|length }}</summary>{% for c in x.comments %}<div class="so-cm"><small>{{ c.at }}</small>{{ c.text }}</div>{% endfor %}</details>{% endif %}
 </section>
 {% endfor %}

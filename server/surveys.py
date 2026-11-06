@@ -105,8 +105,6 @@ class SurveyStore:
 
 # ---------------------------------------------------------------------- results
 def summarize(defn: dict, rows: list[dict], tz: ZoneInfo) -> dict:
-    lo, hi = int(defn["min"]), int(defn["max"])
-
     def local(iso: str) -> str:
         try:
             return datetime.fromisoformat(iso).astimezone(tz).strftime("%d.%m.%Y %H:%M")
@@ -115,30 +113,39 @@ def summarize(defn: dict, rows: list[dict], tz: ZoneInfo) -> dict:
 
     qs = []
     for qu in defn["questions"]:
-        vals = [r["answers"][qu["id"]] for r in rows if isinstance(r["answers"].get(qu["id"]), int)]
+        lo, hi = q_range(defn, qu)
+        vals = [r["answers"][qu["id"]] for r in rows if isinstance(r["answers"].get(qu["id"]), int) and lo <= r["answers"][qu["id"]] <= hi]
         dist = [vals.count(v) for v in range(lo, hi + 1)]
-        qs.append(
-            {
-                "q": qu,
-                "n": len(vals),
-                "avg": round(sum(vals) / len(vals), 2) if vals else None,
-                "median": statistics.median(vals) if vals else None,
-                "dist": dist,
-                "dist_max": max(dist) if dist else 0,
-                "low_share": round(100 * sum(1 for v in vals if v <= 4) / len(vals)) if vals else None,
-                "high_share": round(100 * sum(1 for v in vals if v >= 8) / len(vals)) if vals else None,
-                "comments": [{"at": local(r["at"]), "text": r["comments"][qu["id"]]} for r in reversed(rows) if r["comments"].get(qu["id"])],
-            }
-        )
-    avgs = [x["avg"] for x in qs if x["avg"] is not None]
+        item = {
+            "q": qu,
+            "kind": qu.get("type", "scale"),
+            "n": len(vals),
+            "dist": dist,
+            "dist_max": max(dist) if dist else 0,
+            "comments": [{"at": local(r["at"]), "text": r["comments"][qu["id"]]} for r in reversed(rows) if r["comments"].get(qu["id"])],
+        }
+        if item["kind"] == "choice":
+            item["options"] = [
+                {"label": o["label"], "tone": o.get("tone", "m"), "n": c, "pct": round(100 * c / len(vals)) if vals else 0}
+                for o, c in zip(qu["options"], dist)
+            ]
+        else:
+            item.update(
+                avg=round(sum(vals) / len(vals), 2) if vals else None,
+                median=statistics.median(vals) if vals else None,
+                low_share=round(100 * sum(1 for v in vals if v <= 4) / len(vals)) if vals else None,
+                high_share=round(100 * sum(1 for v in vals if v >= 8) / len(vals)) if vals else None,
+                scale=list(range(lo, hi + 1)),
+            )
+        qs.append(item)
+    scales = [x for x in qs if x["kind"] == "scale" and x["avg"] is not None]
     return {
         "count": len(rows),
         "questions": qs,
-        "overall": round(sum(avgs) / len(avgs), 2) if avgs else None,
+        "rating": scales[-1]["avg"] if scales else None,       # the overall rating of the IT team: the last scale question
         "general": [{"at": local(r["at"]), "text": r["general"]} for r in reversed(rows) if r["general"]],
         "first": local(rows[0]["at"]) if rows else "",
         "last": local(rows[-1]["at"]) if rows else "",
-        "scale": list(range(lo, hi + 1)),
     }
 
 
@@ -153,7 +160,13 @@ def csv_text(defn: dict, rows: list[dict], tz: ZoneInfo) -> str:
         except ValueError:
             at = r["at"]
         one = lambda s: str(s).replace("\r", " ").replace("\n", " ")
-        w.writerow([at] + [r["answers"].get(q["id"], "") for q in defn["questions"]] + [one(r["comments"].get(q["id"], "")) for q in defn["questions"]] + [one(r["general"])])
+        def shown(q):
+            v = r["answers"].get(q["id"], "")
+            if q.get("type") == "choice" and isinstance(v, int) and 1 <= v <= len(q["options"]):
+                return q["options"][v - 1]["label"]               # the words, not the number: readable in Excel
+            return v
+
+        w.writerow([at] + [shown(q) for q in defn["questions"]] + [one(r["comments"].get(q["id"], "")) for q in defn["questions"]] + [one(r["general"])])
     return "﻿" + buf.getvalue()
 
 
@@ -163,19 +176,27 @@ MAX_BODY = 64 * 1024
 _ID = re.compile(r"^[0-9a-fA-F]{32}$|^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 
+def q_range(defn: dict, qu: dict) -> tuple[int, int]:
+    """Allowed numbers of an answer: the number of the chosen option (1 = the first one in the list) for a "choice" question,
+    the score for a "scale" question."""
+    if qu.get("type") == "choice":
+        return 1, len(qu["options"])
+    return int(defn["min"]), int(defn["max"])
+
+
 def validate_answer(defn: dict, payload) -> tuple[dict | None, str, str]:
     """-> (record without id/at, error text, id of the question to point at)."""
     if not isinstance(payload, dict):
         return None, "Некорректные данные.", ""
-    lo, hi = int(defn["min"]), int(defn["max"])
     answers_in, comments_in = payload.get("answers"), payload.get("comments") or {}
     if not isinstance(answers_in, dict) or not isinstance(comments_in, dict):
         return None, "Некорректные данные.", ""
     answers, comments = {}, {}
     for i, qu in enumerate(defn["questions"], 1):
+        lo, hi = q_range(defn, qu)
         v = answers_in.get(qu["id"])
         if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
-            return None, f"Оцените вопрос {i} по шкале от {lo} до {hi}.", qu["id"]
+            return None, (f"Выберите ответ на вопрос {i}." if qu.get("type") == "choice" else f"Оцените вопрос {i} по шкале от {lo} до {hi}."), qu["id"]
         answers[qu["id"]] = v
         c = comments_in.get(qu["id"])
         if isinstance(c, str) and c.strip():
