@@ -24,9 +24,15 @@
         var y = r.top < 200 ? 0 : 0.35;
         c.style.transformOrigin = Math.round(x * 100) + '% ' + Math.round(y * 100) + '%';
     }
+    /* личный QR грузится только когда карточку впервые наводят / касаются: на странице 80+ карточек */
+    function loadQr(c) {
+        var img = c.querySelector('.tc-qr-img');
+        if (img && !img.getAttribute('src')) img.setAttribute('src', img.getAttribute('data-src'));
+    }
     cards.forEach(function (c) {
-        c.addEventListener('mouseenter', function () { origin(c); });
-        c.addEventListener('focus', function () { origin(c); });
+        c.addEventListener('mouseenter', function () { origin(c); loadQr(c); });
+        c.addEventListener('focus', function () { origin(c); loadQr(c); });
+        c.addEventListener('touchstart', function () { loadQr(c); }, { passive: true });
         /* касание: первая — увеличить (фокус), повторная — вернуть */
         c.addEventListener('click', function (e) {
             if (e.target.closest('a, button, input, select')) return;

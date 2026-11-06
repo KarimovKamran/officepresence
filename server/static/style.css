@@ -537,6 +537,20 @@ textarea { padding: 10px 12px; border: 1px solid var(--line); border-radius: 0; 
     }
     .tc:not(.tc-edit):hover .tc-ph, .tc:not(.tc-edit):focus .tc-ph, .tc:not(.tc-edit).tc-open .tc-ph { flex-basis: 104px; width: 104px; height: 130px; }
 }
+/* личный QR (визитка сотрудника) — в самом низу увеличенной карточки; место под него «занимается» отрицательным отступом, поэтому
+   сетка не прыгает; на узких экранах (телефон) QR не показывается: со своего экрана его не отсканировать */
+.tc-qr { display: none; }
+@media (min-width: 700px) {
+    /* -36px: фото растёт с 94 до 130 px, -172px: место под QR; в сумме высота карточки в сетке не меняется */
+    .tc:not(.tc-edit):hover, .tc:not(.tc-edit):focus, .tc:not(.tc-edit).tc-open { margin-bottom: -36px; }
+    .tc:not(.tc-edit):hover:has(.tc-qr), .tc:not(.tc-edit):focus:has(.tc-qr), .tc:not(.tc-edit).tc-open:has(.tc-qr) { margin-bottom: -208px; }
+    .tc:not(.tc-edit):hover .tc-qr, .tc:not(.tc-edit):focus .tc-qr, .tc:not(.tc-edit).tc-open .tc-qr {
+        display: flex; flex-direction: column; align-items: center; gap: 5px; height: 160px; margin-top: 12px; padding-top: 10px;
+        box-sizing: border-box; border-top: 1px dashed var(--line);
+    }
+}
+.tc-qr-img { width: 132px; height: 132px; background: #fff; display: block; }
+.tc-qr-cap { font-size: 10px; line-height: 13px; color: var(--ink-dim); white-space: nowrap; }
 @media (max-width: 699px) { .tc-grid { grid-template-columns: 1fr; } .tc:not(.tc-edit):focus, .tc:not(.tc-edit).tc-open { box-shadow: 0 6px 22px rgba(0, 0, 0, .18); } }
 
 /* редактор */

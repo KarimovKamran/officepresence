@@ -450,6 +450,7 @@ EN = {
     'Контакты команды — в телефон': 'Team contacts on your phone',
     'Наведите камеру на QR-код: скачается файл с контактами всех сотрудников ({n}).': 'Point your phone camera at the QR code: it downloads a file with the contacts of all employees ({n}).',
     'Скачать контакты': 'Download contacts',
+    'QR: контакт в телефон': 'QR: contact to phone',
     'Страница пока пуста.': 'The page is empty so far.',
     'Ничего не найдено.': 'Nothing found.',
     'Здесь редактируются карточки сотрудников: фото, должность, практика, контакты. Опубликованная страница обновляется сразу, отдельной кнопки «Опубликовать» нет; карточку можно скрыть с неё галочкой в её настройках.': 'Edit the people cards here: photo, position, practice, contacts. The published page is updated at once, there is no separate “Publish” button; a card can be kept off it with a checkbox in its settings.',

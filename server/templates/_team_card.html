@@ -23,6 +23,12 @@
         {% if m.messenger %}<span>{{ m.messenger }}</span>{% endif %}
         {% if it.city %}<span class="tc-city">{{ it.city }}</span>{% endif %}
     </div>
+    {% if not edit and qr_ver is defined and qr_ver.get(m.id) %}
+    <div class="tc-qr" aria-hidden="true">
+        <img class="tc-qr-img" width="132" height="132" alt="" data-src="{{ url_for('public_team_qr', member_id=m.id, v=qr_ver[m.id]) }}">
+        <span class="tc-qr-cap">{{ _('QR: контакт в телефон') }}</span>
+    </div>
+    {% endif %}
     {% if edit %}
     <div class="tc-tools">
         <a href="{{ url_for('team_member_edit', member_id=m.id) }}" class="tc-edit-link">{{ _('Изменить') }}</a>

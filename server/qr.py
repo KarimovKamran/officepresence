@@ -8,8 +8,8 @@ from __future__ import annotations
 from server.vendor import segno
 
 
-def qr_svg(text: str, *, border: int = 2, error: str = "m") -> str:
-    qr = segno.make(text, error=error, micro=False)
+def qr_svg(text: str, *, border: int = 2, error: str = "m", encoding: str | None = None) -> str:
+    qr = segno.make(text, error=error, micro=False, encoding=encoding)
     size = len(list(qr.matrix))
     full = size + 2 * border
     cells = []
