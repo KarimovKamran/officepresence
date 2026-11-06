@@ -11,7 +11,9 @@ WorkingDirectory=/opt/officepresence
 # NOTE: the port is set HERE (gunicorn --bind); config.json "self_vacation": {"port"} is informational only.
 # The page recognises the employee by the address of his computer, so do NOT put a proxy in front of it
 # that hides the client address.
-ExecStart=/opt/officepresence/venv/bin/gunicorn --workers 2 --bind 0.0.0.0:8181 server.self_wsgi:app
+# gthread, not the default sync worker: browsers open idle "spare" connections (with HTTPS the handshake too), and a sync
+# worker waits on each of them, so with 2 workers the page hangs for tens of seconds.
+ExecStart=/opt/officepresence/venv/bin/gunicorn --workers 2 --worker-class gthread --threads 8 --bind 0.0.0.0:8181 server.self_wsgi:app
 Restart=on-failure
 RestartSec=5
 
