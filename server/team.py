@@ -55,6 +55,23 @@ class Section:
     sort_order: int
 
 
+_TWO_NUMBERS = re.compile(r"^(\d{3} \d{2} \d{3} \d{2} \d{2}) (7 \d{3} \d{3} \d{2} \d{2})$")   # two numbers glued into one line (found in the presentation)
+
+
+def normalize_phones(text: str) -> str:
+    """One number per line, a "+" before every number written in international form (the line starts with a digit):
+    "971 50 107 00 48" -> "+971 50 107 00 48". Lines that start with anything else ("+7 ...", "(495) ...", an extension note) are left as they are."""
+    out = []
+    for raw in (text or "").splitlines():
+        line = " ".join(raw.split())
+        if not line:
+            continue
+        m = _TWO_NUMBERS.match(line)
+        for part in (m.groups() if m else (line,)):
+            out.append("+" + part if part[0].isdigit() else part)
+    return "\n".join(out)
+
+
 @dataclass
 class Member:
     id: int
@@ -76,7 +93,7 @@ class Member:
 
     @property
     def phones(self) -> list[str]:
-        return [p.strip() for p in (self.phone or "").splitlines() if p.strip()]
+        return normalize_phones(self.phone).splitlines()
 
 
 def _name_key(name: str) -> frozenset:
@@ -170,6 +187,11 @@ class TeamStore:
             if "locked" not in cols:
                 conn.execute("ALTER TABLE team_members ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
                 conn.execute("UPDATE team_members SET locked = 1, show_public = 1 WHERE full_name = ?", (REQUIRED_MEMBER,))
+            # v5.23: every phone number starts with "+" (older databases are brought to it once; the editor does it on save)
+            for r in conn.execute("SELECT id, phone FROM team_members").fetchall():
+                fixed = normalize_phones(r["phone"])
+                if fixed != r["phone"]:
+                    conn.execute("UPDATE team_members SET phone = ? WHERE id = ?", (fixed, r["id"]))
 
     # ------------------------------------------------------------------ sections
     @staticmethod
@@ -264,7 +286,7 @@ class TeamStore:
             if key in ("description",):
                 value = " ".join(raw.split())
             elif key == "phone":
-                value = "\n".join(" ".join(line.split()) for line in raw.splitlines() if line.strip())
+                value = normalize_phones(raw)
             else:
                 value = " ".join(raw.split())
             if len(value) > limit:
@@ -367,6 +389,7 @@ class TeamStore:
         for p in data["people"]:
             fields = {k: p.get(k, "") for k in _FIELD_LIMITS}
             fields["full_name"], fields["job_title"] = p["name"], p.get("title", "")
+            fields["phone"] = normalize_phones(fields["phone"])
             blob = (directory / "photos" / p["photo"]).read_bytes() if p.get("photo") and (directory / "photos" / p["photo"]).is_file() else None
             with self._connect() as conn:
                 conn.execute(
