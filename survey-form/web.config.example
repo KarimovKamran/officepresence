@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Положить в новую папку survey-api рядом со страницей (например, C:\Windows\Web\RDWeb\Pages\survey-api\web.config).
+     Нужны модули IIS «URL Rewrite» и «Application Request Routing» (в ARR включить Enable proxy). -->
+<configuration>
+  <system.webServer>
+    <rewrite>
+      <rules>
+        <rule name="survey-api" stopProcessing="true">
+          <match url="^(.*)$" />
+          <action type="Rewrite" url="http://cmjr.whitesquarepartners.com:8181/survey/api/{R:1}" />
+        </rule>
+      </rules>
+    </rewrite>
+  </system.webServer>
+</configuration>

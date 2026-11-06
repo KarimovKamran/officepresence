@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{ s.title }}</title>
+<style>
+:root { --bg:#0d0d0f; --card:#17171b; --card2:#1d1d22; --ink:#ece7dc; --muted:#9b958a; --line:#2e2d33; --gold:#c8a45a; --gold2:#e0c283; --on-gold:#17130a; --bad:#ff8a80; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+.wrap { max-width:780px; margin:0 auto; padding:28px 16px 90px; }
+.brand { font-size:12px; letter-spacing:.28em; text-transform:uppercase; color:var(--gold); margin-bottom:6px; }
+h1 { font:500 clamp(26px,5.5vw,36px)/1.2 Georgia,"Times New Roman",serif; margin:0 0 12px; }
+.rule { width:56px; height:2px; background:var(--gold); margin:0 0 16px; }
+.intro { color:var(--muted); margin:0 0 22px; }
+.bar { position:sticky; top:0; z-index:5; background:var(--bg); padding:8px 0 12px; margin-bottom:6px; }
+.bar-t { display:flex; justify-content:space-between; font-size:13px; color:var(--muted); margin-bottom:5px; }
+.bar-b { height:4px; background:var(--line); overflow:hidden; }
+.bar-b i { display:block; height:100%; width:0; background:var(--gold); transition:width .25s; }
+.q { background:var(--card); border:1px solid var(--line); padding:18px; margin:0 0 14px; }
+.q.err { border-color:var(--bad); box-shadow:0 0 0 1px var(--bad); }
+.q h2 { font-size:17px; font-weight:600; margin:0 0 14px; }
+.q h2 span { color:var(--gold); font-weight:500; margin-right:6px; }
+.scale { display:grid; grid-template-columns:repeat(10,1fr); gap:6px; }
+.scale label { position:relative; }
+.scale input { position:absolute; opacity:0; inset:0; width:100%; height:100%; margin:0; cursor:pointer; }
+.scale span { display:flex; align-items:center; justify-content:center; height:46px; border:1px solid var(--line); background:var(--card2); font-weight:600; transition:background .12s,border-color .12s,color .12s; }
+.scale label:hover span { border-color:var(--gold); }
+.scale input:checked + span { background:var(--gold); border-color:var(--gold); color:var(--on-gold); }
+.scale input:focus-visible + span { outline:2px solid var(--gold2); outline-offset:2px; }
+.ends { display:flex; justify-content:space-between; gap:12px; font-size:12px; color:var(--muted); margin-top:8px; }
+.ends span:last-child { text-align:right; }
+.opts { display:grid; gap:8px; }
+.opt { position:relative; display:block; }
+.opt input { position:absolute; opacity:0; inset:0; width:100%; height:100%; margin:0; cursor:pointer; }
+.opt span { display:flex; align-items:center; min-height:46px; padding:10px 14px 10px 44px; border:1px solid var(--line); background:var(--card2); position:relative; transition:background .12s,border-color .12s,color .12s; }
+.opt span::before { content:""; position:absolute; left:14px; top:50%; width:16px; height:16px; margin-top:-8px; border:2px solid var(--muted); border-radius:50%; }
+.opt:hover span { border-color:var(--gold); }
+.opt input:checked + span { border-color:var(--gold); background:#241f12; }
+.opt input:checked + span::before { border-color:var(--gold); background:radial-gradient(var(--gold) 0 45%, transparent 50%); }
+.opt input:focus-visible + span { outline:2px solid var(--gold2); outline-offset:2px; }
+.hint { font-size:12px; color:var(--muted); margin:6px 0 0; }
+details { margin-top:12px; }
+summary { cursor:pointer; color:var(--gold); font-size:14px; }
+textarea { width:100%; min-height:86px; margin-top:8px; padding:10px; border:1px solid var(--line); background:var(--card2); color:var(--ink); font:inherit; resize:vertical; }
+textarea:focus { outline:none; border-color:var(--gold); }
+.general { background:var(--card); border:1px solid var(--line); padding:18px; margin:0 0 16px; }
+.general h2 { font-size:17px; margin:0 0 4px; }
+button.send { width:100%; padding:15px; border:0; background:var(--gold); color:var(--on-gold); font:700 15px inherit; letter-spacing:.14em; text-transform:uppercase; cursor:pointer; }
+button.send:hover { background:var(--gold2); }
+button.send:disabled { opacity:.55; cursor:default; }
+.msg { margin:12px 0 0; min-height:1.4em; color:var(--bad); font-size:14px; }
+.thanks { text-align:center; padding:56px 16px; background:var(--card); border:1px solid var(--gold); }
+.thanks h2 { font:500 28px Georgia,serif; color:var(--gold); margin:0 0 8px; }
+.hp { position:absolute; left:-9999px; width:1px; height:1px; overflow:hidden; }
+[hidden] { display:none !important; }
+@media (max-width:560px) { .scale { grid-template-columns:repeat(5,1fr); } .scale span { height:50px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="brand">White Square Partners · IT</div>
+<h1>{{ s.title }}</h1>
+<div class="rule"></div>
+<p class="intro">{{ s.intro }}</p>
+
+<div class="thanks" id="thanks" hidden>
+    <h2>Спасибо!</h2>
+    <p id="thanks-t">Ваш ответ сохранён.</p>
+</div>
+
+<form id="f" novalidate>
+<div class="bar"><div class="bar-t"><span id="bar-n">Отвечено: 0 из {{ s.questions|length }}</span><span></span></div><div class="bar-b"><i id="bar-i"></i></div></div>
+{% for q in s.questions %}
+<section class="q" id="{{ q.id }}">
+    <h2><span>{{ loop.index }}.</span>{{ q.text }}</h2>
+    {% if q.type == 'choice' %}
+    <div class="opts" role="radiogroup" aria-label="{{ q.text }}">
+        {% for o in q.options %}<label class="opt"><input type="radio" name="{{ q.id }}" value="{{ loop.index }}"><span>{{ o.label }}</span></label>{% endfor %}
+    </div>
+    {% else %}
+    <div class="scale" role="radiogroup" aria-label="{{ q.text }}">
+        {% for v in range(s.min, s.max + 1) %}<label><input type="radio" name="{{ q.id }}" value="{{ v }}"><span>{{ v }}</span></label>{% endfor %}
+    </div>
+    <div class="ends"><span>{{ s.min }} — {{ q.low }}</span><span>{{ s.max }} — {{ q.high }}</span></div>
+    {% if q.hint %}<p class="hint">{{ q.hint }}</p>{% endif %}
+    {% endif %}
+    <details><summary>Добавить комментарий</summary><textarea name="c_{{ q.id }}" maxlength="2000" placeholder="Что именно не так или, наоборот, хорошо? Можно привести пример."></textarea></details>
+</section>
+{% endfor %}
+<div class="general"><h2>Общий комментарий</h2><p class="hint" style="margin:0 0 8px">Что нам улучшить в первую очередь? Чего не хватает в работе IT?</p><textarea name="general" maxlength="2000" placeholder="Необязательно"></textarea></div>
+<div class="hp" aria-hidden="true"><label>Сайт <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+<button class="send" type="submit" id="send">Отправить</button>
+<p class="msg" id="msg" role="alert"></p>
+</form>
+</div>
+<script>
+(function () {
+    /* ================== НАСТРОЙКА ==================
+       Куда отправлять ответы (OfficePresence, программа officepresence-self на порту 8181). Варианты:
+         'https://cmjr.whitesquarepartners.com:8181/survey/api/submit/{{ s.id }}'   — напрямую (нужен HTTPS на 8181)
+         'http://cmjr.whitesquarepartners.com:8181/survey/api/submit/{{ s.id }}'    — напрямую по HTTP: работает, только если
+                                                                                      эта страница сама открыта по http://
+         'survey-api/submit/{{ s.id }}'                                             — через прокси на этом же сервере (IIS), см. README
+       ================================================= */
+    var API_URL = '__API_URL__';
+    var S = {{ s|tojson }}, f = document.getElementById('f'), msg = document.getElementById('msg'), send = document.getElementById('send');
+    var KEY = 'wsp_survey_' + S.id, total = S.questions.length, clientId = null;
+    function store(get, val) { try { if (get) return window.localStorage.getItem(KEY); window.localStorage.setItem(KEY, val); } catch (e) { return null; } }
+    function uid() {
+        if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+        var a = new Uint8Array(16); (window.crypto || window.msCrypto).getRandomValues(a);
+        return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+    }
+    function done(text) { f.hidden = true; document.getElementById('thanks').hidden = false; if (text) document.getElementById('thanks-t').textContent = text; window.scrollTo(0, 0); }
+    if (store(true)) done('С этого браузера ответ уже отправлен. Спасибо за участие.');
+    function answered() { return S.questions.filter(function (q) { return f.querySelector('input[name="' + q.id + '"]:checked'); }).length; }
+    function progress() { var n = answered(); document.getElementById('bar-n').textContent = 'Отвечено: ' + n + ' из ' + total; document.getElementById('bar-i').style.width = (100 * n / total) + '%'; }
+    f.addEventListener('change', function (ev) { progress(); var sec = ev.target.closest('.q'); if (sec) sec.classList.remove('err'); msg.textContent = ''; });
+    f.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var payload = { answers: {}, comments: {}, general: f.elements.general.value, website: f.elements.website.value }, first = null;
+        S.questions.forEach(function (q, i) {
+            var c = f.querySelector('input[name="' + q.id + '"]:checked'), sec = document.getElementById(q.id);
+            if (!c) { sec.classList.add('err'); if (!first) first = { sec: sec, n: i + 1 }; return; }
+            payload.answers[q.id] = parseInt(c.value, 10);
+            var t = f.elements['c_' + q.id].value.trim(); if (t) payload.comments[q.id] = t;
+        });
+        if (first) { msg.textContent = 'Ответьте на все вопросы — не хватает ответа на вопрос ' + first.n + '.'; first.sec.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+        clientId = clientId || uid(); payload.client_id = clientId;      // the same number on a retry: the answer is never saved twice
+        send.disabled = true; msg.textContent = '';
+        // text/plain: a "simple" request, no CORS preflight; the server reads it as JSON
+        fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify(payload) })
+            .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Ошибка сервера (' + r.status + ').' }; }); })
+            .then(function (j) {
+                if (j.ok) { store(false, '1'); done('Ваш ответ сохранён. Спасибо, что уделили время.'); }
+                else { msg.textContent = j.error || 'Не удалось отправить. Попробуйте ещё раз.'; send.disabled = false; }
+            })
+            .catch(function () { msg.textContent = 'Нет связи с сервером анкет. Ответы не потеряны — нажмите «Отправить» ещё раз. Если не помогает, сообщите в IT.'; send.disabled = false; });
+    });
+})();
+</script>
+</body>
+</html>
