@@ -191,6 +191,12 @@ class Settings:
     public_calendar: dict = None
     # The login-free "Наша команда" page (/public/team, server/public_team.py). Keys: "enabled" (default true), "base_url" (optional, the address put into the QR code).
     public_team: dict = None
+    # The self-service vacation page (server/self_vacation.py): its OWN program and port (officepresence-self.service,
+    # 8181), no login — the employee is recognised by the computer. Keys: "enabled" (default true), "port" (default 8181;
+    # informational and for `python -m server.self_vacation`, the real port is the --bind of the unit),
+    # "identify_window_minutes" (60: how fresh the last packet of the computer must be), "max_days" (60: the longest
+    # period in one request).
+    self_vacation: dict = None
     # Options of the "Сводка дня (Word)" button of the assistants' calendar (server/daily_summary.py);
     # all optional, see _load_daily_summary.
     daily_summary: dict = None
@@ -246,6 +252,7 @@ def load_settings(config_path: Path | str = DEFAULT_CONFIG_PATH) -> Settings:
         api_tokens=api_tokens,
         public_calendar=public_calendar,
         public_team=_load_public_team(raw),
+        self_vacation=_load_self_vacation(raw),
         daily_summary=daily_summary,
         workday_start=workday_start,
         work_start_report=work_start_report,
@@ -391,6 +398,30 @@ def _load_public_team(raw: dict) -> dict:
     if base and not base.lower().startswith(("http://", "https://")):
         raise RuntimeError("config.json: \"public_team.base_url\" must start with http:// or https://.")
     return {"enabled": bool(cfg.get("enabled", True)), "base_url": base}
+
+
+def _load_self_vacation(raw: dict) -> dict:
+    cfg = raw.get("self_vacation")
+    if cfg is None:
+        cfg = {}
+    if not isinstance(cfg, dict):
+        raise RuntimeError("config.json: \"self_vacation\" must be an object, e.g. {\"enabled\": true, \"port\": 8181}.")
+
+    def num(key: str, default: int, lo: int, hi: int) -> int:
+        try:
+            value = int(cfg.get(key, default))
+        except (TypeError, ValueError):
+            raise RuntimeError(f"config.json: \"self_vacation.{key}\" must be a whole number.") from None
+        if not lo <= value <= hi:
+            raise RuntimeError(f"config.json: \"self_vacation.{key}\" must be between {lo} and {hi}.")
+        return value
+
+    return {
+        "enabled": bool(cfg.get("enabled", True)),
+        "port": num("port", 8181, 1, 65535),
+        "identify_window_minutes": num("identify_window_minutes", 60, 5, 1440),
+        "max_days": num("max_days", 60, 1, 366),
+    }
 
 
 def _load_daily_summary(raw: dict) -> dict:

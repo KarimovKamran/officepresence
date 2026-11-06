@@ -21,8 +21,10 @@ DATA_DIR="${DATA_DIR:-/var/lib/officepresence}"
 LOG_DIR="${LOG_DIR:-/var/log/officepresence}"
 UDP_PORT="${UDP_PORT:-5140}"
 WEB_PORT="${WEB_PORT:-8080}"
+SELF_PORT="${SELF_PORT:-8181}"   # the self-service vacation page (officepresence-self.service)
 TRUSTED_SUBNET="${TRUSTED_SUBNET:?Set TRUSTED_SUBNET, e.g. 10.10.0.0/16 (the office/VPN network clients heartbeat from)}"
 WEB_ALLOWED_SUBNET="${WEB_ALLOWED_SUBNET:?Set WEB_ALLOWED_SUBNET, e.g. 10.10.1.0/24 (who may open the web dashboard)}"
+SELF_ALLOWED_SUBNET="${SELF_ALLOWED_SUBNET:-$TRUSTED_SUBNET}"   # who may open the vacation page: the employees' PCs
 
 if [[ "$(id -u)" -ne 0 ]]; then
     echo "Run this as root (sudo)." >&2
@@ -70,6 +72,7 @@ chown -R "$APP_USER:$APP_USER" "$APP_DIR/venv"
 echo "==> Installing systemd units"
 cp "$APP_DIR/deploy/centos/officepresence-listener.service" /etc/systemd/system/
 cp "$APP_DIR/deploy/centos/officepresence-web.service" /etc/systemd/system/
+cp "$APP_DIR/deploy/centos/officepresence-self.service" /etc/systemd/system/
 systemctl daemon-reload
 
 echo "==> Configuring firewalld"
@@ -77,9 +80,12 @@ if systemctl is-active --quiet firewalld; then
     udp_rule="rule family=\"ipv4\" source address=\"$TRUSTED_SUBNET\" port port=\"$UDP_PORT\" protocol=\"udp\" accept"
     web_rule="rule family=\"ipv4\" source address=\"$WEB_ALLOWED_SUBNET\" port port=\"$WEB_PORT\" protocol=\"tcp\" accept"
     echo "    $udp_rule"
+    self_rule="rule family=\"ipv4\" source address=\"$SELF_ALLOWED_SUBNET\" port port=\"$SELF_PORT\" protocol=\"tcp\" accept"
     echo "    $web_rule"
+    echo "    $self_rule"
     firewall-cmd --permanent --add-rich-rule="$udp_rule"
     firewall-cmd --permanent --add-rich-rule="$web_rule"
+    firewall-cmd --permanent --add-rich-rule="$self_rule"
     firewall-cmd --reload
 else
     echo "firewalld is not running — skipping firewall rules. Open UDP $UDP_PORT (from $TRUSTED_SUBNET)"
@@ -105,9 +111,9 @@ if [[ "$NEEDS_SETUP" -eq 1 ]]; then
     echo "   web_secret_key      -> python3 -c \"import secrets; print(secrets.token_hex(32))\""
     echo "   admin_password_hash -> $APP_DIR/venv/bin/python -m server.hash_password"
     echo " Fill both in, then run:"
-    echo "   systemctl enable --now officepresence-web.service"
+    echo "   systemctl enable --now officepresence-web.service officepresence-self.service"
     echo "=================================================================="
 else
-    systemctl enable --now officepresence-web.service
-    echo "==> Both services running. Dashboard: http://<this-server>:$WEB_PORT/"
+    systemctl enable --now officepresence-web.service officepresence-self.service
+    echo "==> Services running. Dashboard: http://<this-server>:$WEB_PORT/   Vacation page: http://<this-server>:$SELF_PORT/"
 fi

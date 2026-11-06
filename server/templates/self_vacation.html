@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Мой отпуск') }} — OfficePresence{% endblock %}
+{% block head %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>{{ _('Мой отпуск') }}</h1>
+    <p class="muted">{{ _('Отметьте запланированный отпуск: он появится в HR-календаре, и HR увидит его.') }}</p>
+</div>
+
+{% if who.status != 'ok' %}
+<div class="sv-box sv-warn">
+    <p>{{ problem }}</p>
+    <a class="btn-link" href="{{ url_for('home') }}">{{ _('Обновить') }}</a>
+</div>
+{% else %}
+{% set kind_name = {'pv': _('Запланирован вами'), 'pvw': _('На рассмотрении партнёров'), 'vacation': _('Утверждён HR'), 'sl': _('Учебный отпуск'), 'ul': _('Отпуск без сохранения')} %}
+<section class="sv-who">
+    <div class="sv-name">{{ emp.full_name }}</div>
+    <div class="muted small">
+        {% if emp.job_title %}{{ emp.job_title }}{% if emp.office %} · {% endif %}{% endif %}{{ emp.office }}
+    </div>
+    <div class="muted small">{{ _('Вы определены по компьютеру') }}: {{ who.host or '—' }} · {{ who.domain ~ '\\' if who.domain else '' }}{{ who.user }}. {{ _('Выбрать другого сотрудника нельзя.') }}</div>
+</section>
+
+<section class="sv-counters" aria-label="{{ _('Дни отпуска') }}">
+    <div class="sv-cnt"><span class="sv-n">{{ '%g'|format(counters.ent) }}</span><span class="sv-l">{{ _('Положено') }}</span></div>
+    <div class="sv-cnt"><span class="sv-n">{{ counters.v }}</span><span class="sv-l">{{ _('Взято') }}</span></div>
+    <div class="sv-cnt"><span class="sv-n">{{ counters.pv }}</span><span class="sv-l">{{ _('Запланировано') }}</span></div>
+    <div class="sv-cnt"><span class="sv-n">{{ counters.td }}</span><span class="sv-l">{{ _('На рассмотрении') }}</span></div>
+    <div class="sv-cnt sv-rest{{ ' sv-neg' if counters.rest < 0 else '' }}"><span class="sv-n">{{ '%g'|format(counters.rest) }}</span><span class="sv-l">{{ _('Остаток') }}</span></div>
+</section>
+<p class="muted small">{{ _('Отпускной год') }}: {{ counters.ys[8:10] }}.{{ counters.ys[5:7] }}.{{ counters.ys[0:4] }} — {{ counters.ye[8:10] }}.{{ counters.ye[5:7] }}.{{ counters.ye[0:4] }}. {{ _('Дни считаются календарные, выходные внутри отпуска входят.') }}</p>
+
+<section class="sv-box">
+    <h2 class="sv-h">{{ _('Запланировать отпуск') }}</h2>
+    <form method="post" action="{{ url_for('plan') }}" class="sv-form" id="sv-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>{{ _('С') }}
+            <input type="date" name="start" id="sv-start" min="{{ today.isoformat() }}" max="{{ max_date.isoformat() }}" required>
+        </label>
+        <label>{{ _('По (включительно)') }}
+            <input type="date" name="end" id="sv-end" min="{{ today.isoformat() }}" max="{{ max_date.isoformat() }}" required>
+        </label>
+        <button type="submit">{{ _('Запланировать') }}</button>
+    </form>
+    <p class="muted small" id="sv-days" data-unit="{{ _('дн.') }}" data-rest="{{ '%g'|format(counters.rest) }}" data-over="{{ _('это больше остатка отпуска') }}"></p>
+    <p class="muted small">{{ _('Максимум {n} дней за один раз. Прошедшие даты и дни, на которые HR уже поставил отметку, не меняются.', n=max_days) }}</p>
+</section>
+
+<section class="sv-box">
+    <h2 class="sv-h">{{ _('Мои отпуска') }}</h2>
+    {% if periods %}
+    <div class="sv-scroll"><table class="sv-table">
+        <thead><tr><th>{{ _('Период') }}</th><th>{{ _('Дней') }}</th><th>{{ _('Статус') }}</th><th></th></tr></thead>
+        <tbody>
+        {% for p in periods %}
+        <tr>
+            <td>{{ p.first.strftime('%d.%m.%Y') }}{% if p.last != p.first %} — {{ p.last.strftime('%d.%m.%Y') }}{% endif %}</td>
+            <td data-unit="{{ _('дн.') }}">{{ p.days }}</td>
+            <td><span class="sv-st sv-st-{{ p.kind }}">{{ kind_name[p.kind] }}</span></td>
+            <td>{%- if p.cancel_from %}
+                <form method="post" action="{{ url_for('cancel') }}" class="inline-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="start" value="{{ p.cancel_from.isoformat() }}">
+                    <input type="hidden" name="end" value="{{ p.last.isoformat() }}">
+                    <button type="submit" class="link-button">{{ _('Отменить') }}</button>
+                </form>
+                {%- endif -%}
+            </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table></div>
+    <p class="muted small">{{ _('Отменить можно только отпуск, который вы запланировали сами. Остальное меняет HR.') }}</p>
+    {% else %}
+    <p class="muted">{{ _('Запланированных отпусков пока нет.') }}</p>
+    {% endif %}
+</section>
+
+<script>
+(function () {
+    var s = document.getElementById('sv-start'), e = document.getElementById('sv-end'), out = document.getElementById('sv-days');
+    if (!s || !e || !out) return;
+    function upd() {
+        if (s.value) { e.min = s.value; if (e.value && e.value < s.value) e.value = s.value; }
+        if (!s.value || !e.value) { out.textContent = ''; return; }
+        var a = new Date(s.value + 'T00:00:00Z'), b = new Date(e.value + 'T00:00:00Z');
+        var n = Math.round((b - a) / 86400000) + 1;
+        out.textContent = n + ' ' + out.getAttribute('data-unit') + (n > parseFloat(out.getAttribute('data-rest')) ? ' — ' + out.getAttribute('data-over') : '');
+    }
+    s.addEventListener('change', upd); e.addEventListener('change', upd);
+})();
+</script>
+{% endif %}
+{% endblock %}

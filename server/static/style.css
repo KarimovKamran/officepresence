@@ -570,3 +570,34 @@ textarea { padding: 10px 12px; border: 1px solid var(--line); border-radius: 0; 
 .team-sec-row .team-sec-sub { margin-left: 28px; }
 .team-sec-order { width: 80px; }
 .team-empty { margin-top: 20px; }
+
+/* страница «Мой отпуск» (самообслуживание, порт 8181) */
+.sv-who { margin: 18px 0 14px; }
+.sv-name { font-family: var(--serif); font-size: clamp(26px, 3vw, 34px); font-weight: 300; letter-spacing: -0.015em; }
+.sv-counters { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px; margin: 18px 0 8px; }
+.sv-cnt { border-top: 1px solid var(--line-solid); padding-top: 10px; display: flex; flex-direction: column; gap: 2px; }
+.sv-n { font-family: var(--serif); font-size: 38px; line-height: 1.05; font-weight: 300; }
+.sv-l { font-size: 10px; letter-spacing: .2em; text-transform: uppercase; color: var(--ink-dim); }
+.sv-rest .sv-n { color: var(--accent); }
+.sv-rest.sv-neg .sv-n { color: var(--warn); }
+.sv-box { margin: 26px 0; }
+.sv-warn { border-left: 3px solid var(--warn); padding: 4px 0 4px 16px; max-width: 720px; }
+.sv-warn p { margin: 0 0 14px; }
+.sv-h { font-family: var(--serif); font-weight: 300; font-size: 26px; margin: 0 0 12px; }
+.sv-form { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; }
+.sv-form label { display: flex; flex-direction: column; gap: 6px; font-size: 10px; letter-spacing: .2em; text-transform: uppercase; color: var(--ink-dim); }
+.sv-scroll { overflow-x: auto; max-width: 760px; }
+.sv-table { border-collapse: collapse; width: 100%; }
+.sv-table th { text-align: left; font: 500 10px var(--sans); letter-spacing: .2em; text-transform: uppercase; color: var(--ink-dim); padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line-solid); }
+.sv-table td { padding: 9px 10px 9px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.sv-st { font-size: 12.5px; border: 1px solid var(--line); padding: 1px 9px; border-radius: 9px; white-space: nowrap; }
+.sv-st-pv { color: var(--accent); border-color: var(--accent-dim); }
+.sv-st-pvw { color: var(--warn); border-color: var(--warn); }
+@media (max-width: 560px) {
+    .sv-table thead { display: none; }
+    .sv-table, .sv-table tbody, .sv-table tr, .sv-table td { display: block; }
+    .sv-table tr { padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .sv-table td { border: 0; padding: 2px 0; }
+    .sv-table td:empty { display: none; }
+    .sv-table td:nth-child(2)::after { content: " " attr(data-unit); color: var(--ink-dim); }
+}

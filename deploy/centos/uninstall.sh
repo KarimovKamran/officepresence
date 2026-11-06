@@ -6,6 +6,8 @@ set -euo pipefail
 
 UDP_PORT="${UDP_PORT:-5140}"
 WEB_PORT="${WEB_PORT:-8080}"
+SELF_PORT="${SELF_PORT:-8181}"
+SELF_ALLOWED_SUBNET="${SELF_ALLOWED_SUBNET:-${TRUSTED_SUBNET:-}}"
 TRUSTED_SUBNET="${TRUSTED_SUBNET:-}"
 WEB_ALLOWED_SUBNET="${WEB_ALLOWED_SUBNET:-}"
 
@@ -14,7 +16,7 @@ if [[ "$(id -u)" -ne 0 ]]; then
     exit 1
 fi
 
-for svc in officepresence-web officepresence-listener; do
+for svc in officepresence-self officepresence-web officepresence-listener; do
     systemctl stop "$svc.service" 2>/dev/null || true
     systemctl disable "$svc.service" 2>/dev/null || true
     rm -f "/etc/systemd/system/$svc.service"
@@ -27,6 +29,9 @@ if systemctl is-active --quiet firewalld; then
     fi
     if [[ -n "$WEB_ALLOWED_SUBNET" ]]; then
         firewall-cmd --permanent --remove-rich-rule="rule family=\"ipv4\" source address=\"$WEB_ALLOWED_SUBNET\" port port=\"$WEB_PORT\" protocol=\"tcp\" accept" 2>/dev/null || true
+    fi
+    if [[ -n "$SELF_ALLOWED_SUBNET" ]]; then
+        firewall-cmd --permanent --remove-rich-rule="rule family=\"ipv4\" source address=\"$SELF_ALLOWED_SUBNET\" port port=\"$SELF_PORT\" protocol=\"tcp\" accept" 2>/dev/null || true
     fi
     firewall-cmd --reload
 fi

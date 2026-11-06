@@ -100,6 +100,8 @@ AUDIT_LABELS = {
     "team-seed": "Наша команда: загрузка из презентации",
     "users-export": "Выгрузка «Не было на связи»",
     "users-delete-packets": "Удалены пакеты пользователя",
+    "self-plan": "Самообслуживание: отпуск запланирован сотрудником",
+    "self-plan-clear": "Самообслуживание: плановый отпуск отменён",
     "absence": "Отметка в календаре",
     "absence-clear": "Отметка снята",
     "late": "Late arrival",
@@ -746,6 +748,73 @@ class AttendanceStore:
                 ),
             )
         return days
+
+    # ------------------------------------------------------------------ self-service vacation planning (server/self_vacation.py)
+    def logins_from_ip(self, source_ip: str, since_utc: datetime) -> list[tuple[str, str, str, datetime]]:
+        """The Windows accounts whose agent sent a packet from this IP since `since_utc`:
+        [(domain, user, host, last packet UTC)], the most recent first."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT domain, user_name, MAX(received_at_utc) AS last_seen, MAX(host_name) AS host FROM presence_events "
+                "WHERE source_ip = ? AND received_at_utc >= ? GROUP BY domain, user_name ORDER BY last_seen DESC",
+                (source_ip, since_utc.isoformat()),
+            ).fetchall()
+        return [(r["domain"], r["user_name"], r["host"] or "", datetime.fromisoformat(r["last_seen"])) for r in rows]
+
+    def employee_for_login(self, domain: str, user: str) -> Optional[Employee]:
+        """The employee (HR-only people included, inactive ones too) a Windows account is mapped to; None when the
+        account is not mapped. Matching ignores case, as everywhere else."""
+        eid = self.login_map().get((_norm(domain), _norm(user)))
+        return self.get_employee(eid, include_hr_only=True) if eid is not None else None
+
+    def plan_vacation_days(self, employee_id: int, days: list[date], username: str) -> tuple[int, int, int]:
+        """The employee plans a vacation himself: marks `days` as PV (pv) — only the days that have no mark yet.
+        Returns (added, already planned, blocked by another mark). Never touches an existing mark."""
+        now = datetime.now(timezone.utc).isoformat()
+        added = already = blocked = 0
+        with self._connect() as conn:
+            emp = conn.execute("SELECT full_name FROM att_employees WHERE id = ?", (employee_id,)).fetchone()
+            if emp is None:
+                raise ValueError("Сотрудник не найден.")
+            for d in days:
+                cur = conn.execute("SELECT kind FROM att_absences WHERE employee_id = ? AND day = ?", (employee_id, d.isoformat())).fetchone()
+                if cur is None:
+                    conn.execute(
+                        "INSERT INTO att_absences (employee_id, day, kind, updated_by, updated_at) VALUES (?, ?, 'pv', ?, ?)",
+                        (employee_id, d.isoformat(), username, now),
+                    )
+                    added += 1
+                elif cur["kind"] == "pv":
+                    already += 1
+                else:
+                    blocked += 1
+            if added:
+                conn.execute(
+                    "INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, 'self-plan', ?)",
+                    (now, username, f"{emp['full_name']}: {min(days).isoformat()}..{max(days).isoformat()}, дней: {added}"
+                                    + (f", пропущено (уже есть отметка): {blocked}" if blocked else "")),
+                )
+        return added, already, blocked
+
+    def cancel_planned_days(self, employee_id: int, days: list[date], username: str) -> int:
+        """The employee takes back his own planned vacation: removes the PV mark (and only PV: nothing HR approved or
+        put under review) from `days`. The HR notes are left. Returns how many days were removed."""
+        now = datetime.now(timezone.utc).isoformat()
+        removed = 0
+        with self._connect() as conn:
+            emp = conn.execute("SELECT full_name FROM att_employees WHERE id = ?", (employee_id,)).fetchone()
+            if emp is None:
+                raise ValueError("Сотрудник не найден.")
+            for d in days:
+                removed += conn.execute(
+                    "DELETE FROM att_absences WHERE employee_id = ? AND day = ? AND kind = 'pv'", (employee_id, d.isoformat())
+                ).rowcount
+            if removed:
+                conn.execute(
+                    "INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, 'self-plan-clear', ?)",
+                    (now, username, f"{emp['full_name']}: {min(days).isoformat()}..{max(days).isoformat()}, дней: {removed}"),
+                )
+        return removed
 
     # ------------------------------------------------------------------ holidays
     def get_holidays(self, start: date, end: date) -> dict[tuple[str, date], str]:
