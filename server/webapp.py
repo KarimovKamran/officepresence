@@ -51,6 +51,7 @@ from server import report  # noqa: E402
 from server.arrival import confirmed_start  # noqa: E402
 from server.attendance_db import AttendanceStore  # noqa: E402
 from server.db import PresenceRepository  # noqa: E402
+from server.departments import group_by_department  # noqa: E402
 from server.settings import DEFAULT_CONFIG_PATH, Settings, load_settings  # noqa: E402
 from server.i18n import current_lang, register_i18n, t
 
@@ -330,7 +331,16 @@ def create_app(settings: Settings | None = None) -> Flask:
 
         office_index = {name: i for i, name in enumerate(office_names)}
 
+        # Who is behind a login (name and department): the dashboard is split by department and can be searched by name.
+        login_to_emp = store.login_map()
+        employees_by_id = {e.id: e for e in store.list_employees(include_inactive=True)}
+
+        def _person(h):
+            emp = employees_by_id.get(login_to_emp.get(((h.domain or "").strip().lower(), (h.user or "").strip().lower())))
+            return (emp.full_name, (emp.dep or "").strip()) if emp else ("", "")
+
         def _build_row(h, host_tz, key: tuple, sessions_map: dict, first_seen_map: dict) -> dict:
+            person_name, person_dep = _person(h)
             display_user = f"{h.domain}\\{h.user}" if h.domain else h.user
             is_online = h.last_seen_utc >= online_cutoff
             minutes_ago = max(0, round((now_utc - h.last_seen_utc).total_seconds() / 60))
@@ -343,6 +353,8 @@ def create_app(settings: Settings | None = None) -> Flask:
 
             return {
                 "user": display_user,
+                "name": person_name,
+                "dep": person_dep,
                 "host": h.host,
                 "online": is_online,
                 "last_seen_local": h.last_seen_utc.astimezone(host_tz).strftime("%H:%M"),
@@ -365,14 +377,15 @@ def create_app(settings: Settings | None = None) -> Flask:
 
         office_tables = []
         for name in office_names:
-            table_rows = sorted(rows_by_office.get(name, []), key=lambda r: (not r["online"], r["user"]))
-            office_tables.append({"name": name, "rows": table_rows})
+            table_rows = sorted(rows_by_office.get(name, []), key=lambda r: (not r["online"], (r["name"] or r["user"]).lower()))
+            office_tables.append({"name": name, "rows": table_rows, "groups": group_by_department(table_rows)})
         # Edge case: office_groups misconfigured (empty) — office_group_for_ip() then
         # returns None for everyone, and office_names is []. Surface those rows in one
         # unlabeled table instead of silently dropping them.
         unlabeled_rows = rows_by_office.get(None, [])
         if unlabeled_rows and None not in office_index:
-            office_tables.append({"name": None, "rows": sorted(unlabeled_rows, key=lambda r: (not r["online"], r["user"]))})
+            unlabeled_rows = sorted(unlabeled_rows, key=lambda r: (not r["online"], (r["name"] or r["user"]).lower()))
+            office_tables.append({"name": None, "rows": unlabeled_rows, "groups": group_by_department(unlabeled_rows)})
 
         # Separate "Удалёнка" table, each row carrying its own home office (for display
         # and as a hint of which timezone its times are in) rather than being mixed row
@@ -386,12 +399,13 @@ def create_app(settings: Settings | None = None) -> Flask:
             row["home_office"] = home_office or "—"
             row["home_office_sort"] = office_index.get(home_office, len(office_index))
             remote_rows.append(row)
-        remote_rows.sort(key=lambda r: (r["home_office_sort"], not r["online"], r["user"]))
+        remote_rows.sort(key=lambda r: (r["home_office_sort"], not r["online"], (r["name"] or r["user"]).lower()))
 
         return render_template(
             "dashboard.html",
             office_tables=office_tables,
             remote_rows=remote_rows,
+            remote_groups=group_by_department(remote_rows),
             online_threshold_minutes=settings.online_threshold_minutes,
             workday_start=settings.workday_start.strftime("%H:%M"),
             generated_at=datetime.now(tz).strftime("%H:%M:%S %Z"),

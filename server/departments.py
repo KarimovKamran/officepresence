@@ -22,3 +22,21 @@ def sort_by_department(employees):
         return (office_pos[e.office], 1, 0, dep.lower())
 
     return sorted(employees, key=key)
+
+
+def group_by_department(rows, dep_of=lambda r: r.get("dep", "")):
+    """Rows (already in the wanted order) -> [{"dep": name or "", "rows": [...]}, ...]: Legal, Corp, Admin, the other departments
+    alphabetically, people without a department last. The order of the rows inside a department is kept."""
+    rank = {d.lower(): i for i, d in enumerate(DISPLAY_ORDER)}
+    groups: dict[str, list] = {}
+    for r in rows:
+        groups.setdefault((dep_of(r) or "").strip(), []).append(r)
+
+    def key(dep: str):
+        if not dep:
+            return (2, 0, "")
+        if dep.lower() in rank:
+            return (0, rank[dep.lower()], "")
+        return (1, 0, dep.lower())
+
+    return [{"dep": dep, "rows": groups[dep]} for dep in sorted(groups, key=key)]

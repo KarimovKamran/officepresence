@@ -605,6 +605,10 @@ EN = {
     'Дата «по» раньше даты «с».': 'The "to" date is earlier than the "from" date.',
     'Период слишком длинный (не больше 400 дней).': 'The period is too long (400 days at most).',
     'Передача компьютера отменена': 'Handover cancelled',
+    'Поиск: имя, логин, компьютер или отдел': 'Search: name, login, computer or department',
+    'Найдено строк: {n}': 'Rows found: {n}',
+    'Без отдела': 'No department',
 }
+
 
 

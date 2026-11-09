@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ _('Дашборд') }} — OfficePresence{% endblock %}
 {% block head %}
-<meta http-equiv="refresh" content="30">
+<noscript><meta http-equiv="refresh" content="30"></noscript>
 {% endblock %}
 {% block content %}
 <div class="page-header">
@@ -11,12 +11,20 @@
     </p>
 </div>
 
-{% macro presence_table(rows, extra_column=None) %}
-<table class="data-table">
+<div class="dash-search">
+    <input type="search" id="dash-q" placeholder="{{ _('Поиск: имя, логин, компьютер или отдел') }}" autocomplete="off" spellcheck="false" aria-label="{{ _('Поиск') }}">
+    <span id="dash-count" class="muted" data-tpl="{{ _('Найдено строк: {n}') }}" hidden></span>
+</div>
+<p id="dash-none" class="muted" hidden>{{ _('Ничего не найдено.') }}</p>
+
+{% macro presence_table(groups, extra_column=None) %}
+{% set cols = 6 + (1 if extra_column else 0) %}
+<table class="data-table dash-table">
     <thead>
         <tr>
             <th>{{ _('Статус') }}</th>
             {% if extra_column %}<th>{{ extra_column }}</th>{% endif %}
+            <th>{{ _('Сотрудник') }}</th>
             <th>{{ _('Пользователь') }}</th>
             <th>{{ _('Компьютер') }}</th>
             <th>{{ _('Первый пакет сегодня') }}</th>
@@ -24,9 +32,11 @@
             <th>{{ _('Часов сегодня') }}</th>
         </tr>
     </thead>
-    <tbody>
-        {% for row in rows %}
-        <tr>
+    {% for g in groups %}
+    <tbody class="dash-grp">
+        <tr class="dash-dep"><td colspan="{{ cols + 1 }}"><b>{{ g.dep or _('Без отдела') }}</b> <span>{{ _('в сети') }}: {{ g.rows|selectattr('online')|list|length }}</span></td></tr>
+        {% for row in g.rows %}
+        <tr class="dash-row" data-s="{{ (row.name ~ ' ' ~ row.user ~ ' ' ~ row.host ~ ' ' ~ row.dep)|lower }}">
             <td>
                 {% if row.online %}
                     <span class="badge badge-online">{{ _('в сети') }}</span>
@@ -35,6 +45,7 @@
                 {% endif %}
             </td>
             {% if extra_column %}<td>{{ row.home_office }}</td>{% endif %}
+            <td>{{ row.name or '—' }}</td>
             <td>{{ row.user }}</td>
             <td>{{ row.host }}</td>
             <td>{{ row.first_seen_today }}</td>
@@ -43,26 +54,60 @@
         </tr>
         {% endfor %}
     </tbody>
+    {% endfor %}
 </table>
 {% endmacro %}
 
 {% if office_tables %}
     {% for table in office_tables %}
+    <section class="dash-sec">
     <h2>{{ table.name or _('Офис не определён') }}</h2>
     {% if table.rows %}
-        {{ presence_table(table.rows) }}
+        {{ presence_table(table.groups) }}
     {% else %}
-        <p class="muted">{{ _('Сейчас никого нет на связи из этого офиса.') }}</p>
+        <p class="muted dash-empty">{{ _('Сейчас никого нет на связи из этого офиса.') }}</p>
     {% endif %}
+    </section>
     {% endfor %}
 {% else %}
 <p class="muted">{{ _('Офисы не настроены (office_groups пуст в config.json).') }}</p>
 {% endif %}
 
+<section class="dash-sec">
 <h2>{{ _('Удалёнка') }}</h2>
 {% if remote_rows %}
-    {{ presence_table(remote_rows, extra_column=_('Домашний офис')) }}
+    {{ presence_table(remote_groups, extra_column=_('Домашний офис')) }}
 {% else %}
-<p class="muted">{{ _('За последние сутки удалённой активности не было.') }}</p>
+<p class="muted dash-empty">{{ _('За последние сутки удалённой активности не было.') }}</p>
 {% endif %}
+</section>
+
+<script>
+(function () {
+    var q = document.getElementById('dash-q'), count = document.getElementById('dash-count'), none = document.getElementById('dash-none');
+    var KEY = 'op_dash_q';
+    function norm(s) { return (s || '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim(); }
+    function store(set, v) { try { if (set) window.sessionStorage.setItem(KEY, v); else return window.sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
+    function apply() {
+        var words = norm(q.value).split(' ').filter(Boolean), shown = 0, active = words.length > 0;
+        document.querySelectorAll('.dash-row').forEach(function (tr) {
+            var hay = norm(tr.getAttribute('data-s')), ok = words.every(function (w) { return hay.indexOf(w) >= 0; });
+            tr.hidden = !ok; if (ok) shown++;
+        });
+        document.querySelectorAll('.dash-grp').forEach(function (g) { g.hidden = active && !g.querySelector('.dash-row:not([hidden])'); });
+        document.querySelectorAll('.dash-sec').forEach(function (sec) {
+            var hasTable = sec.querySelector('.dash-table');
+            sec.hidden = active && (!hasTable || !sec.querySelector('.dash-row:not([hidden])'));
+        });
+        count.hidden = !active; count.textContent = count.getAttribute('data-tpl').replace('{n}', shown);
+        none.hidden = !(active && shown === 0);
+        store(true, q.value);
+    }
+    q.value = store(false); apply();
+    q.addEventListener('input', apply);
+    q.addEventListener('keydown', function (e) { if (e.key === 'Escape') { q.value = ''; apply(); } });
+    // The page refreshes itself, but not while the search box is in use (the typed text must not be interrupted).
+    setInterval(function () { if (document.activeElement !== q) window.location.reload(); }, 30000);
+})();
+</script>
 {% endblock %}
