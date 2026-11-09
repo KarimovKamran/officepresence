@@ -129,6 +129,8 @@ AUDIT_LABELS = {
     "hr-employee": "Данные отпуска сотрудника (HR)",
     "daily-summary": "Сводка дня (Word)",
     "work-start-report": "Отчёт «Начало работы»",
+    "handover-add": "Компьютер передан коллеге",
+    "handover-delete": "Передача компьютера отменена",
 }
 
 # Counted as "attended" in the % columns. Matches the existing PDF report, where vacation,
@@ -302,6 +304,19 @@ class AttendanceStore:
                     seen_at     TEXT
                 );
                 CREATE INDEX IF NOT EXISTS ix_att_vac_requests_seen ON att_vac_requests (seen_at);
+                -- "The computer was handed over to a colleague": the packets of the employee's logins in these days
+                -- (whole days of the employee's office, both ends included) are not counted as his or her work.
+                CREATE TABLE IF NOT EXISTS att_handover (
+                    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                    employee_id INTEGER NOT NULL REFERENCES att_employees(id),
+                    start_day   TEXT    NOT NULL,
+                    end_day     TEXT    NOT NULL,
+                    host        TEXT    NOT NULL DEFAULT '',     -- empty = every computer of the login, otherwise this one only
+                    note        TEXT    NOT NULL DEFAULT '',
+                    created_at  TEXT    NOT NULL,
+                    created_by  TEXT    NOT NULL DEFAULT ''
+                );
+                CREATE INDEX IF NOT EXISTS ix_att_handover_emp ON att_handover (employee_id);
                 """
             )
 
@@ -606,8 +621,66 @@ class AttendanceStore:
             counts["logins"] = len(logins)
             conn.execute("DELETE FROM att_hr_balance WHERE employee_id = ?", (employee_id,))
             conn.execute("DELETE FROM att_hr_notes WHERE employee_id = ?", (employee_id,))
+            conn.execute("DELETE FROM att_handover WHERE employee_id = ?", (employee_id,))
             conn.execute("DELETE FROM att_employees WHERE id = ?", (employee_id,))
         return counts
+
+    # ------------------------------------------------------------------ computer handed over to a colleague
+    def add_handover(self, employee_id: int, start: date, end: date, host: str = "", note: str = "", username: str = "") -> int:
+        """From now on the packets of this employee's logins in the days start..end (both included, whole days of the
+        employee's office) are not counted as work. `host` limits it to one computer (empty = all of the login's computers)."""
+        if end < start:
+            raise ValueError("Дата «по» раньше даты «с».")
+        if (end - start).days + 1 > _MAX_RANGE_DAYS:
+            raise ValueError("Период слишком длинный (не больше 400 дней).")
+        host, note = (host or "").strip()[:80], (note or "").strip()[:300]
+        with self._connect() as conn:
+            if conn.execute("SELECT 1 FROM att_employees WHERE id = ?", (employee_id,)).fetchone() is None:
+                raise ValueError("Сотрудник не найден.")
+            cur = conn.execute(
+                "INSERT INTO att_handover (employee_id, start_day, end_day, host, note, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (employee_id, start.isoformat(), end.isoformat(), host, note, datetime.now(timezone.utc).isoformat(timespec="seconds"), username),
+            )
+            return int(cur.lastrowid)
+
+    def list_handovers(self, employee_id: int) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, start_day, end_day, host, note, created_at, created_by FROM att_handover WHERE employee_id = ? "
+                "ORDER BY start_day DESC, id DESC", (employee_id,)
+            ).fetchall()
+        return [
+            {"id": r["id"], "start": date.fromisoformat(r["start_day"]), "end": date.fromisoformat(r["end_day"]), "host": r["host"],
+             "note": r["note"], "created_at": r["created_at"], "created_by": r["created_by"]}
+            for r in rows
+        ]
+
+    def delete_handover(self, employee_id: int, handover_id: int) -> Optional[dict]:
+        """Removes the period (only if it is this employee's); returns what was removed, or None."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT start_day, end_day, host FROM att_handover WHERE id = ? AND employee_id = ?", (handover_id, employee_id)
+            ).fetchone()
+            if row is None:
+                return None
+            conn.execute("DELETE FROM att_handover WHERE id = ?", (handover_id,))
+        return {"start": row["start_day"], "end": row["end_day"], "host": row["host"]}
+
+    def handover_windows(self, tz_for_office) -> dict[tuple[str, str], list[tuple[datetime, datetime, str]]]:
+        """(domain lower, user lower) -> [(from_utc, to_utc, host lower or ""), ...] for every login of an employee who handed
+        the computer over. The days are the days of the employee's office (`tz_for_office(office) -> ZoneInfo`)."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT l.domain, l.user_name, h.start_day, h.end_day, h.host, e.office "
+                "FROM att_handover h JOIN att_employees e ON e.id = h.employee_id JOIN att_logins l ON l.employee_id = h.employee_id"
+            ).fetchall()
+        out: dict[tuple[str, str], list[tuple[datetime, datetime, str]]] = {}
+        for r in rows:
+            tz = tz_for_office(r["office"])
+            a = datetime.combine(date.fromisoformat(r["start_day"]), datetime.min.time(), tzinfo=tz).astimezone(timezone.utc)
+            b = datetime.combine(date.fromisoformat(r["end_day"]) + timedelta(days=1), datetime.min.time(), tzinfo=tz).astimezone(timezone.utc)
+            out.setdefault((_norm(r["domain"]), _norm(r["user_name"])), []).append((a, b, _norm(r["host"])))
+        return out
 
     def link_login(self, domain: str, user: str, employee_id: int) -> None:
         with self._connect() as conn:

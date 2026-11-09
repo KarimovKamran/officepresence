@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from server import report  # noqa: E402
+from server.attendance_db import AttendanceStore  # noqa: E402
 from server.db import PresenceRepository  # noqa: E402
 from server.settings import DEFAULT_CONFIG_PATH, load_settings  # noqa: E402
 
@@ -66,6 +67,8 @@ def main() -> None:
     repository = PresenceRepository(
         settings.database_path, office_groups=settings.office_groups, default_timezone=settings.timezone
     )
+    handover_store = AttendanceStore(settings.database_path)       # computers handed over to a colleague are not counted here either
+    repository.set_ignore_provider(lambda: handover_store.handover_windows(lambda office: ZoneInfo(repository.office_timezone(office))))
     events = repository.get_events(period_start_utc, period_end_utc)
     remote_events = repository.get_remote_events(period_start_utc, period_end_utc)
     other_events = repository.get_other_activity_events(period_start_utc, period_end_utc)

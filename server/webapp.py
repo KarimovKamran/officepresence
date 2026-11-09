@@ -101,6 +101,8 @@ def create_app(settings: Settings | None = None) -> Flask:
     _dummy_hash = next(iter(users_by_name.values()))["password_hash"]
 
     store = AttendanceStore(settings.database_path)
+    # A computer handed over to a colleague (employee card): that login's packets in those days are not counted anywhere.
+    repository.set_ignore_provider(lambda: store.handover_windows(lambda office: ZoneInfo(repository.office_timezone(office))))
 
     def _home_for(role: str) -> str:
         if role == "hr":

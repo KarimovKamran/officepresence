@@ -116,10 +116,43 @@ class PresenceRepository:
         }
         self._office_networks = [n for group in self._office_groups.values() for n in group["networks"]]
         self._default_timezone = default_timezone
+        self._ignore_provider = None
         directory = os.path.dirname(db_path)
         if directory:
             os.makedirs(directory, exist_ok=True)
         self._initialize()
+
+    def set_ignore_provider(self, provider) -> None:
+        """`provider() -> {(domain lower, user lower): [(from_utc, to_utc, host lower or ""), ...]}`: the periods in which the
+        packets of a login must not count as work (the computer was handed over to a colleague, see AttendanceStore.
+        handover_windows). Applied in every query below, so the dashboard, all reports, the API and the summaries agree.
+        The packets stay in the database (nothing is deleted): remove the period and they count again."""
+        self._ignore_provider = provider
+
+    def _ignored(self):
+        """A function (domain, user, host, when_utc) -> True for a packet that must not be counted (or None: nothing is ignored)."""
+        windows = self._ignore_provider() if self._ignore_provider else None
+        if not windows:
+            return None
+
+        def check(domain: str, user: str, host: str, when: datetime) -> bool:
+            spans = windows.get(((domain or "").strip().lower(), (user or "").strip().lower()))
+            if not spans:
+                return False
+            h = (host or "").strip().lower()
+            return any(a <= when < b and (not wh or wh == h) for a, b, wh in spans)
+
+        return check
+
+    def count_packets(self, domain: str, user: str, from_utc: datetime, to_utc: datetime, host: str = "") -> int:
+        """Raw number of packets of one login in [from, to), optionally of one computer — what a handover period ignores."""
+        sql = "SELECT COUNT(*) FROM presence_events WHERE lower(domain) = ? AND lower(user_name) = ? AND received_at_utc >= ? AND received_at_utc < ?"
+        args: list = [domain.strip().lower(), user.strip().lower(), from_utc.isoformat(), to_utc.isoformat()]
+        if host:
+            sql += " AND lower(host_name) = ?"
+            args.append(host.strip().lower())
+        with self._connect() as conn:
+            return int(conn.execute(sql, args).fetchone()[0])
 
     def _is_office_ip(self, source_ip: str) -> bool:
         if not self._office_networks:
@@ -242,9 +275,12 @@ class PresenceRepository:
                 (from_utc_inclusive.isoformat(), to_utc_exclusive.isoformat()),
             ).fetchall()
 
+        ignored = self._ignored()
         events = []
         for row in rows:
             if self._category_for(row["source_ip"], row["host_name"]) != want_category:
+                continue
+            if ignored and ignored(row["domain"], row["user_name"], row["host_name"], _parse_utc(row["received_at_utc"])):
                 continue
             events.append(
                 PresenceEvent(
@@ -290,9 +326,12 @@ class PresenceRepository:
                 (since_utc.isoformat(),),
             ).fetchall()
 
+        ignored = self._ignored()
         latest: dict[tuple[str, str, str | None], LatestHeartbeat] = {}
         for row in rows:
             if self._category_for(row["source_ip"], row["host_name"]) != category:
+                continue
+            if ignored and ignored(row["domain"], row["user_name"], row["host_name"], _parse_utc(row["received_at_utc"])):
                 continue
             group_key = (
                 self.office_group_for_ip(row["source_ip"])

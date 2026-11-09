@@ -433,8 +433,49 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         return render_template(
             "employee_edit.html", emp=emp, logins=logins, offices=allowed_offices(), deps=dep_choices(),
             can_delete=can_delete, data_counts=store.employee_data_counts(employee_id) if can_delete else None,
-            can_hr_only=is_admin(),
+            can_hr_only=is_admin(), handovers=handover_rows(emp, logins), today=today_local(),
         )
+
+    def handover_rows(emp, logins) -> list[dict]:
+        """The periods of the card, each with the number of packets it ignores (raw count over the logins of the employee)."""
+        etz = ZoneInfo(repository.office_timezone(emp.office))
+        rows = store.list_handovers(emp.id)
+        for h in rows:
+            a = datetime.combine(h["start"], datetime.min.time(), tzinfo=etz).astimezone(timezone.utc)
+            b = datetime.combine(h["end"] + timedelta(days=1), datetime.min.time(), tzinfo=etz).astimezone(timezone.utc)
+            h["packets"] = sum(repository.count_packets(d, u, a, b, h["host"]) for d, u in logins)
+            h["days"] = (h["end"] - h["start"]).days + 1
+        return rows
+
+    @app.post("/employees/<int:employee_id>/handover")
+    @login_required
+    def employee_handover_add(employee_id: int):
+        emp = require_employee(employee_id)
+        start, end = _parse_date(request.form.get("start")), _parse_date(request.form.get("end"))
+        if start is None or end is None:
+            flash(t("Укажите даты «с» и «по»."))
+        elif not store.logins_by_employee().get(employee_id):
+            flash(t("У сотрудника нет привязанного логина: передавать нечего."))
+        else:
+            try:
+                store.add_handover(employee_id, start, end, request.form.get("host", ""), request.form.get("note", ""), current_user())
+                store.audit(current_user(), "handover-add", f"#{employee_id} {emp.full_name}: {start.isoformat()}..{end.isoformat()}"
+                            + (f", компьютер {request.form.get('host', '').strip()}" if request.form.get("host", "").strip() else ""))
+                flash(t("Сохранено: время с {start} по {end} не считается рабочим.", start=start.strftime("%d.%m.%Y"), end=end.strftime("%d.%m.%Y")))
+            except ValueError as exc:
+                flash(t(str(exc)))
+        return redirect(url_for("employee_edit", employee_id=employee_id))
+
+    @app.post("/employees/<int:employee_id>/handover/<int:handover_id>/delete")
+    @login_required
+    def employee_handover_delete(employee_id: int, handover_id: int):
+        emp = require_employee(employee_id)
+        gone = store.delete_handover(employee_id, handover_id)
+        if gone is None:
+            abort(404)
+        store.audit(current_user(), "handover-delete", f"#{employee_id} {emp.full_name}: {gone['start']}..{gone['end']}")
+        flash(t("Передача компьютера отменена: время этих дней снова считается."))
+        return redirect(url_for("employee_edit", employee_id=employee_id))
 
     @app.post("/employees/<int:employee_id>/delete")
     @login_required
