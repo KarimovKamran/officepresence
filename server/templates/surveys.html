@@ -12,7 +12,7 @@
         {% for id, x in defs.items() %}<option value="{{ id }}" {{ 'selected' if id == sid }}>{{ x.title }} ({{ counts.get(id, 0) }})</option>{% endfor %}
     </select></form>
     {% endif %}
-    <a class="nav-btn" href="{{ url_for('surveys_csv', survey=sid) }}">{{ _('Скачать CSV (Excel)') }}</a>
+    <a class="nav-btn" href="{{ url_for('surveys_xlsx', survey=sid) }}">{{ _('Скачать Excel') }}</a>
     <a class="nav-btn" href="{{ url_for('surveys_page', survey=sid) }}">{{ _('Обновить') }}</a>
 </div>
 

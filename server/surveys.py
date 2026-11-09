@@ -232,8 +232,9 @@ def _safe(s) -> str:
     return "'" + s if s[:1] in ("=", "+", "-", "@") else s
 
 
-def csv_text(defn: dict, rows: list[dict], tz: ZoneInfo) -> str:
-    """One row per answer; the words of the chosen options, not their numbers: readable in Excel."""
+def columns(defn: dict) -> list[tuple[str, object]]:
+    """The table of the answers, one row per answer: [(header, function(row) -> cell)]. The words of the chosen options,
+    not their numbers; a matrix gives a column per row; a follow-up has a column of its own. Used by the CSV and the Excel file."""
     cols: list[tuple[str, object]] = []                          # (header, function(row) -> cell)
     for qu in defn["questions"]:
         qid, head = qu["id"], f"В{qu['num']}. {qu.get('short', '')}".strip()
@@ -272,6 +273,11 @@ def csv_text(defn: dict, rows: list[dict], tz: ZoneInfo) -> str:
             cols.append((head, lambda r, qid=qid: r["comments"].get(qid, "")))
         if qu.get("followup"):
             cols.append((f"В{qu['num']}. уточнение", lambda r, qid=qid: r["comments"].get(qid, "")))
+    return cols
+
+
+def csv_text(defn: dict, rows: list[dict], tz: ZoneInfo) -> str:
+    cols = columns(defn)
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";")
     w.writerow(["Дата (время офиса)"] + [h for h, _ in cols])
@@ -460,6 +466,17 @@ def register_survey_routes(app, *, settings, admin_required) -> SurveyStore:
             csv_text(defn, store.answers(sid), tz),
             mimetype="text/csv",
             headers={"Content-Disposition": f'attachment; filename="{sid}.csv"'},
+        )
+
+    @app.get("/surveys/results.xlsx")
+    @admin_required
+    def surveys_xlsx():
+        from server.surveys_xlsx import build
+        sid, defn = current()
+        return Response(
+            build(defn, store.answers(sid), tz),
+            mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="{sid}.xlsx"', "Cache-Control": "no-store"},
         )
 
     return store

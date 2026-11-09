@@ -578,7 +578,7 @@ EN = {
     'Новые запросы на отпуск от сотрудников': 'New vacation requests from employees',
     'Опросы': 'Surveys',
     'Опросы сотрудников': 'Employee surveys',
-    'Скачать CSV (Excel)': 'Download CSV (Excel)',
+    'Скачать Excel': 'Download Excel',
     'Ответов пока нет.': 'No answers yet.',
     'ответов': 'answers',
     'первый и последний ответ': 'first and last answer',
