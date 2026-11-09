@@ -43,6 +43,12 @@ def flatten(defn: dict) -> dict:
     return defn
 
 
+def opts(qu: dict) -> list[tuple[int, dict]]:
+    """The options of a choice/multi question as [(stored number, option)]. The stored number is the position (1, 2, ...) unless the
+    option has its own "id": then an option can be added or moved later without changing the meaning of the answers already stored."""
+    return [(o.get("id", i), o) for i, o in enumerate(qu["options"], 1)]
+
+
 def check_def(defn: dict) -> None:
     """The questionnaire file is ours, but a typo in it must fail at the start, not in front of an employee."""
     seen = set()
@@ -52,6 +58,8 @@ def check_def(defn: dict) -> None:
         assert qu.get("type") in QTYPES, f"{qu['id']}: неизвестный тип"
         if qu["type"] in ("choice", "multi"):
             assert qu.get("options"), f"{qu['id']}: нет вариантов"
+            ids = [i for i, _ in opts(qu)]
+            assert all(isinstance(i, int) and not isinstance(i, bool) and i >= 1 for i in ids) and len(set(ids)) == len(ids), f"{qu['id']}: id вариантов должны быть уникальными целыми"
         if qu["type"] == "matrix":
             assert qu.get("rows") and qu.get("columns"), f"{qu['id']}: нет строк или столбцов"
             assert len({r["id"] for r in qu["rows"]}) == len(qu["rows"]), f"{qu['id']}: повтор строки"
@@ -183,17 +191,19 @@ def summarize(defn: dict, rows: list[dict], tz: ZoneInfo) -> dict:
                 item["low_share"] = _pct(sum(1 for v in vals if v <= lo + 1), len(vals))
                 item["high_share"] = _pct(sum(1 for v in vals if v >= hi - 1), len(vals))
             elif kind == "choice":
-                vals = [r["answers"][qid] for r in rows if isinstance(r["answers"].get(qid), int) and 1 <= r["answers"][qid] <= len(qu["options"])]
+                known = {i for i, _ in opts(qu)}
+                vals = [r["answers"][qid] for r in rows if isinstance(r["answers"].get(qid), int) and r["answers"][qid] in known]
                 item["n"] = len(vals)
-                item["bars"] = [{"label": o["label"], "tone": "n", "n": vals.count(i), "pct": _pct(vals.count(i), len(vals))} for i, o in enumerate(qu["options"], 1)]
+                item["bars"] = [{"label": o["label"], "tone": "n", "n": vals.count(i), "pct": _pct(vals.count(i), len(vals))} for i, o in opts(qu)]
             elif kind == "multi":
+                known = {i for i, _ in opts(qu)}
                 given = [
-                    {v for v in r["answers"][qid] if isinstance(v, int) and 1 <= v <= len(qu["options"])}
+                    {v for v in r["answers"][qid] if isinstance(v, int) and v in known}
                     for r in rows if isinstance(r["answers"].get(qid), list)
                 ]
                 given = [g for g in given if g]
                 item["n"] = len(given)
-                item["bars"] = [{"label": o["label"], "tone": "n", "n": sum(1 for g in given if i in g), "pct": _pct(sum(1 for g in given if i in g), len(given))} for i, o in enumerate(qu["options"], 1)]
+                item["bars"] = [{"label": o["label"], "tone": "n", "n": sum(1 for g in given if i in g), "pct": _pct(sum(1 for g in given if i in g), len(given))} for i, o in opts(qu)]
                 others = []
                 for r in reversed(rows):
                     t = r["comments"].get(qid + "_other")
@@ -247,7 +257,7 @@ def columns(defn: dict) -> list[tuple[str, object]]:
         elif kind == "choice":
             def f(r, qid=qid, qu=qu):
                 v = r["answers"].get(qid)
-                return qu["options"][v - 1]["label"] if isinstance(v, int) and 1 <= v <= len(qu["options"]) else ""
+                return dict(opts(qu))[v]["label"] if isinstance(v, int) and v in dict(opts(qu)) else ""
             cols.append((head, f))
         elif kind == "multi":
             def f(r, qid=qid, qu=qu):
@@ -255,9 +265,10 @@ def columns(defn: dict) -> list[tuple[str, object]]:
                 if not isinstance(v, list):
                     return ""
                 out = []
+                byid = dict(opts(qu))
                 for i in sorted(x for x in v if isinstance(x, int)):
-                    if isinstance(i, int) and 1 <= i <= len(qu["options"]):
-                        o = qu["options"][i - 1]
+                    if i in byid:
+                        o = byid[i]
                         t = r["comments"].get(qid + "_other") if o.get("other") else ""
                         out.append(o["label"] + (f": {t}" if t else ""))
                 return "; ".join(out)
@@ -317,11 +328,12 @@ def validate_answer(defn: dict, payload) -> tuple[dict | None, str, str]:
         v = answers_in.get(qid)
         bad = f"Некорректный ответ на вопрос {n}."
         if kind in ("scale", "choice"):
-            top = len(qu["labels"] if kind == "scale" else qu["options"])
+            valid = set(range(1, len(qu["labels"]) + 1)) if kind == "scale" else {i for i, _ in opts(qu)}
+            top = len(qu["labels"]) if kind == "scale" else len(qu["options"])
             if v is None:
                 if qu.get("required"):
                     return None, (f"Оцените вопрос {n} по шкале от 1 до {top}." if kind == "scale" else f"Выберите ответ на вопрос {n}."), qid
-            elif not _int(v) or not 1 <= v <= top:
+            elif not _int(v) or v not in valid:
                 return None, bad, qid
             else:
                 answers[qid] = v
@@ -330,12 +342,13 @@ def validate_answer(defn: dict, payload) -> tuple[dict | None, str, str]:
                 if qu.get("required"):
                     return None, f"Выберите ответ на вопрос {n}.", qid
             else:
-                if not isinstance(v, list) or not all(_int(i) and 1 <= i <= len(qu["options"]) for i in v) or len(set(v)) != len(v):
+                byid = dict(opts(qu))
+                if not isinstance(v, list) or not all(_int(i) and i in byid for i in v) or len(set(v)) != len(v):
                     return None, bad, qid
-                if len(v) > 1 and any(qu["options"][i - 1].get("exclusive") for i in v):
+                if len(v) > 1 and any(byid[i].get("exclusive") for i in v):
                     return None, f"В вопросе {n} нельзя выбрать этот вариант вместе с другими.", qid
                 answers[qid] = sorted(v)
-                if any(qu["options"][i - 1].get("other") for i in v):
+                if any(byid[i].get("other") for i in v):
                     t = _text(comments_in.get(qid + "_other"), MAX_OTHER)
                     if t:
                         comments[qid + "_other"] = t
