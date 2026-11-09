@@ -29,10 +29,44 @@ from zoneinfo import ZoneInfo
 DEFS_DIR = Path(__file__).resolve().parent / "survey_defs"
 
 
+QTYPES = ("scale", "choice", "multi", "matrix", "text")
+
+
+def flatten(defn: dict) -> dict:
+    """Adds defn["questions"]: all the questions in the order of the form, each with its number ("num") and section ("section")."""
+    qs = []
+    for si, sec in enumerate(defn["sections"], 1):
+        for qu in sec["questions"]:
+            qu["num"], qu["section"] = len(qs) + 1, si
+            qs.append(qu)
+    defn["questions"] = qs
+    return defn
+
+
+def check_def(defn: dict) -> None:
+    """The questionnaire file is ours, but a typo in it must fail at the start, not in front of an employee."""
+    seen = set()
+    for qu in defn["questions"]:
+        assert qu["id"] not in seen, f"повтор вопроса {qu['id']}"
+        seen.add(qu["id"])
+        assert qu.get("type") in QTYPES, f"{qu['id']}: неизвестный тип"
+        if qu["type"] in ("choice", "multi"):
+            assert qu.get("options"), f"{qu['id']}: нет вариантов"
+        if qu["type"] == "matrix":
+            assert qu.get("rows") and qu.get("columns"), f"{qu['id']}: нет строк или столбцов"
+            assert len({r["id"] for r in qu["rows"]}) == len(qu["rows"]), f"{qu['id']}: повтор строки"
+        if qu["type"] == "scale":
+            assert len(qu.get("labels") or []) >= 2, f"{qu['id']}: нет подписей шкалы"
+
+
 def load_defs(directory: Path | str = DEFS_DIR) -> dict[str, dict]:
     out: dict[str, dict] = {}
     for p in sorted(Path(directory).glob("*.json")):
         s = json.loads(p.read_text(encoding="utf-8"))
+        if "sections" not in s:
+            continue                                  # a file of the old format (it-2026.json of v5.26): not shown, not accepted
+        s = flatten(s)
+        check_def(s)
         out[str(s["id"])] = s
     return out
 
@@ -104,105 +138,219 @@ class SurveyStore:
 
 
 # ---------------------------------------------------------------------- results
-def summarize(defn: dict, rows: list[dict], tz: ZoneInfo) -> dict:
-    def local(iso: str) -> str:
-        try:
-            return datetime.fromisoformat(iso).astimezone(tz).strftime("%d.%m.%Y %H:%M")
-        except ValueError:
-            return iso
+def _local(iso: str, tz: ZoneInfo) -> str:
+    try:
+        return datetime.fromisoformat(iso).astimezone(tz).strftime("%d.%m.%Y %H:%M")
+    except ValueError:
+        return iso
 
-    qs = []
-    for qu in defn["questions"]:
-        lo, hi = q_range(defn, qu)
-        vals = [r["answers"][qu["id"]] for r in rows if isinstance(r["answers"].get(qu["id"]), int) and lo <= r["answers"][qu["id"]] <= hi]
-        dist = [vals.count(v) for v in range(lo, hi + 1)]
-        item = {
-            "q": qu,
-            "kind": qu.get("type", "scale"),
-            "n": len(vals),
-            "dist": dist,
-            "dist_max": max(dist) if dist else 0,
-            "comments": [{"at": local(r["at"]), "text": r["comments"][qu["id"]]} for r in reversed(rows) if r["comments"].get(qu["id"])],
-        }
-        if item["kind"] == "choice":
-            item["options"] = [
-                {"label": o["label"], "tone": o.get("tone", "m"), "n": c, "pct": round(100 * c / len(vals)) if vals else 0}
-                for o, c in zip(qu["options"], dist)
-            ]
-        else:
-            item.update(
-                avg=round(sum(vals) / len(vals), 2) if vals else None,
-                median=statistics.median(vals) if vals else None,
-                low_share=round(100 * sum(1 for v in vals if v <= 4) / len(vals)) if vals else None,
-                high_share=round(100 * sum(1 for v in vals if v >= 8) / len(vals)) if vals else None,
-                scale=list(range(lo, hi + 1)),
-            )
-        qs.append(item)
-    scales = [x for x in qs if x["kind"] == "scale" and x["avg"] is not None]
-    return {
-        "count": len(rows),
-        "questions": qs,
-        "rating": scales[-1]["avg"] if scales else None,       # the overall rating of the IT team: the last scale question
-        "general": [{"at": local(r["at"]), "text": r["general"]} for r in reversed(rows) if r["general"]],
-        "first": local(rows[0]["at"]) if rows else "",
-        "last": local(rows[-1]["at"]) if rows else "",
-    }
+
+def _pct(n: int, total: int) -> int:
+    return round(100 * n / total) if total else 0
+
+
+def _tone(i: int, n: int) -> str:
+    """Colour of the i-th of n ordered options: the low end red, the middle amber, the high end green."""
+    pos = i / (n - 1) if n > 1 else 0.5
+    return "b" if pos < 0.4 else ("m" if pos < 0.6 else "g")
+
+
+def summarize(defn: dict, rows: list[dict], tz: ZoneInfo) -> dict:
+    sections = []
+    items: dict[str, dict] = {}
+    for si, sec in enumerate(defn["sections"], 1):
+        sec_items = []
+        for qu in sec["questions"]:
+            qid, kind = qu["id"], qu["type"]
+            item = {"q": qu, "num": qu["num"], "kind": kind, "n": 0}
+            texts = []                                    # free text: the answer itself (kind "text") or the follow-up
+            for r in reversed(rows):
+                t = r["comments"].get(qid)
+                if t:
+                    texts.append({"at": _local(r["at"], tz), "text": t})
+            item["texts"] = texts
+            if kind == "scale":
+                lo, hi = 1, len(qu["labels"])
+                vals = [r["answers"][qid] for r in rows if isinstance(r["answers"].get(qid), int) and lo <= r["answers"][qid] <= hi]
+                item["n"] = len(vals)
+                item["bars"] = [
+                    {"label": f"{v} — {qu['labels'][v - 1]}", "tone": _tone(v - lo, hi - lo + 1), "n": vals.count(v), "pct": _pct(vals.count(v), len(vals))}
+                    for v in range(lo, hi + 1)
+                ]
+                item["avg"] = round(sum(vals) / len(vals), 2) if vals else None
+                item["median"] = statistics.median(vals) if vals else None
+                item["max"] = hi
+                item["low_share"] = _pct(sum(1 for v in vals if v <= lo + 1), len(vals))
+                item["high_share"] = _pct(sum(1 for v in vals if v >= hi - 1), len(vals))
+            elif kind == "choice":
+                vals = [r["answers"][qid] for r in rows if isinstance(r["answers"].get(qid), int) and 1 <= r["answers"][qid] <= len(qu["options"])]
+                item["n"] = len(vals)
+                item["bars"] = [{"label": o["label"], "tone": "n", "n": vals.count(i), "pct": _pct(vals.count(i), len(vals))} for i, o in enumerate(qu["options"], 1)]
+            elif kind == "multi":
+                given = [
+                    {v for v in r["answers"][qid] if isinstance(v, int) and 1 <= v <= len(qu["options"])}
+                    for r in rows if isinstance(r["answers"].get(qid), list)
+                ]
+                given = [g for g in given if g]
+                item["n"] = len(given)
+                item["bars"] = [{"label": o["label"], "tone": "n", "n": sum(1 for g in given if i in g), "pct": _pct(sum(1 for g in given if i in g), len(given))} for i, o in enumerate(qu["options"], 1)]
+                others = []
+                for r in reversed(rows):
+                    t = r["comments"].get(qid + "_other")
+                    if t:
+                        others.append({"at": _local(r["at"], tz), "text": t})
+                item["others"] = others
+            elif kind == "matrix":
+                cols = qu["columns"]
+                hot = int(qu.get("hot_cols") or 0)
+                answered = [r["answers"][qid] for r in rows if isinstance(r["answers"].get(qid), dict)]
+                item["n"] = sum(1 for a in answered if any(isinstance(v, int) for v in a.values()))
+                item["cols"] = [{"label": c, "hot": i < hot} for i, c in enumerate(cols)]
+                mrows = []
+                for row in qu["rows"]:
+                    vs = [a[row["id"]] for a in answered if isinstance(a.get(row["id"]), int) and 1 <= a[row["id"]] <= len(cols)]
+                    cells = [{"n": vs.count(i), "pct": _pct(vs.count(i), len(vs)), "hot": i <= hot} for i in range(1, len(cols) + 1)]
+                    mrows.append({"label": row["label"], "n": len(vs), "cells": cells, "hot_pct": _pct(sum(1 for v in vs if v <= hot), len(vs)) if hot else None})
+                item["rows"] = mrows
+                item["has_hot"] = bool(hot)
+            else:                                                 # text
+                item["n"] = len(texts)
+            sec_items.append(item)
+            items[qid] = item
+        sections.append({"title": sec["title"], "intro": sec.get("intro", ""), "n": si, "qs": sec_items})
+    kpis = [
+        {"num": it["num"], "label": it["q"].get("short", it["q"]["text"]), "avg": it["avg"], "max": it["max"], "n": it["n"]}
+        for it in items.values() if it["kind"] == "scale"
+    ]
+    return {"count": len(rows), "sections": sections, "kpis": kpis,
+            "first": _local(rows[0]["at"], tz) if rows else "", "last": _local(rows[-1]["at"], tz) if rows else ""}
+
+
+def _safe(s) -> str:
+    """One line, and not a formula for Excel."""
+    s = str(s).replace("\r", " ").replace("\n", " ")
+    return "'" + s if s[:1] in ("=", "+", "-", "@") else s
 
 
 def csv_text(defn: dict, rows: list[dict], tz: ZoneInfo) -> str:
+    """One row per answer; the words of the chosen options, not their numbers: readable in Excel."""
+    cols: list[tuple[str, object]] = []                          # (header, function(row) -> cell)
+    for qu in defn["questions"]:
+        qid, head = qu["id"], f"В{qu['num']}. {qu.get('short', '')}".strip()
+        kind = qu["type"]
+        if kind == "scale":
+            def f(r, qid=qid, qu=qu):
+                v = r["answers"].get(qid)
+                return f"{v} — {qu['labels'][v - 1]}" if isinstance(v, int) and 1 <= v <= len(qu["labels"]) else ""
+            cols.append((head, f))
+        elif kind == "choice":
+            def f(r, qid=qid, qu=qu):
+                v = r["answers"].get(qid)
+                return qu["options"][v - 1]["label"] if isinstance(v, int) and 1 <= v <= len(qu["options"]) else ""
+            cols.append((head, f))
+        elif kind == "multi":
+            def f(r, qid=qid, qu=qu):
+                v = r["answers"].get(qid)
+                if not isinstance(v, list):
+                    return ""
+                out = []
+                for i in sorted(x for x in v if isinstance(x, int)):
+                    if isinstance(i, int) and 1 <= i <= len(qu["options"]):
+                        o = qu["options"][i - 1]
+                        t = r["comments"].get(qid + "_other") if o.get("other") else ""
+                        out.append(o["label"] + (f": {t}" if t else ""))
+                return "; ".join(out)
+            cols.append((head, f))
+        elif kind == "matrix":
+            for row in qu["rows"]:
+                def f(r, qid=qid, qu=qu, rid=row["id"]):
+                    a = r["answers"].get(qid)
+                    v = a.get(rid) if isinstance(a, dict) else None
+                    return qu["columns"][v - 1] if isinstance(v, int) and 1 <= v <= len(qu["columns"]) else ""
+                cols.append((f"{head}: {row['label']}", f))
+        else:
+            cols.append((head, lambda r, qid=qid: r["comments"].get(qid, "")))
+        if qu.get("followup"):
+            cols.append((f"В{qu['num']}. уточнение", lambda r, qid=qid: r["comments"].get(qid, "")))
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";")
-    n = len(defn["questions"])
-    w.writerow(["Дата (время офиса)"] + [f"В{i}" for i in range(1, n + 1)] + [f"В{i} комментарий" for i in range(1, n + 1)] + ["Общий комментарий"])
+    w.writerow(["Дата (время офиса)"] + [h for h, _ in cols])
     for r in rows:
-        try:
-            at = datetime.fromisoformat(r["at"]).astimezone(tz).strftime("%d.%m.%Y %H:%M")
-        except ValueError:
-            at = r["at"]
-        one = lambda s: str(s).replace("\r", " ").replace("\n", " ")
-        def shown(q):
-            v = r["answers"].get(q["id"], "")
-            if q.get("type") == "choice" and isinstance(v, int) and 1 <= v <= len(q["options"]):
-                return q["options"][v - 1]["label"]               # the words, not the number: readable in Excel
-            return v
-
-        w.writerow([at] + [shown(q) for q in defn["questions"]] + [one(r["comments"].get(q["id"], "")) for q in defn["questions"]] + [one(r["general"])])
-    return "﻿" + buf.getvalue()
+        w.writerow([_local(r["at"], tz)] + [_safe(f(r)) for _, f in cols])
+    return "\ufeff" + buf.getvalue()
 
 
 # ---------------------------------------------------------------------- receiving the answers (port 8181)
 MAX_COMMENT = 2000
+MAX_OTHER = 300
 MAX_BODY = 64 * 1024
 _ID = re.compile(r"^[0-9a-fA-F]{32}$|^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 
-def q_range(defn: dict, qu: dict) -> tuple[int, int]:
-    """Allowed numbers of an answer: the number of the chosen option (1 = the first one in the list) for a "choice" question,
-    the score for a "scale" question."""
-    if qu.get("type") == "choice":
-        return 1, len(qu["options"])
-    return int(defn["min"]), int(defn["max"])
+def _int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _text(v, limit: int) -> str:
+    return v.strip()[:limit] if isinstance(v, str) else ""
 
 
 def validate_answer(defn: dict, payload) -> tuple[dict | None, str, str]:
-    """-> (record without id/at, error text, id of the question to point at)."""
+    """-> (record without id/at, error text, id of the question to point at).
+    What is stored in "answers": scale/choice - the number (1 = the first option); multi - a list of such numbers;
+    matrix - {row id: column number}; text questions have no entry there. Free text goes to "comments":
+    qid - the text answer or the follow-up, qid + "_other" - the text of the option "other"."""
     if not isinstance(payload, dict):
         return None, "Некорректные данные.", ""
     answers_in, comments_in = payload.get("answers"), payload.get("comments") or {}
     if not isinstance(answers_in, dict) or not isinstance(comments_in, dict):
         return None, "Некорректные данные.", ""
     answers, comments = {}, {}
-    for i, qu in enumerate(defn["questions"], 1):
-        lo, hi = q_range(defn, qu)
-        v = answers_in.get(qu["id"])
-        if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
-            return None, (f"Выберите ответ на вопрос {i}." if qu.get("type") == "choice" else f"Оцените вопрос {i} по шкале от {lo} до {hi}."), qu["id"]
-        answers[qu["id"]] = v
-        c = comments_in.get(qu["id"])
-        if isinstance(c, str) and c.strip():
-            comments[qu["id"]] = c.strip()[:MAX_COMMENT]
-    general = payload.get("general")
-    return {"answers": answers, "comments": comments, "general": general.strip()[:MAX_COMMENT] if isinstance(general, str) else ""}, "", ""
+    for qu in defn["questions"]:
+        qid, kind, n = qu["id"], qu["type"], qu["num"]
+        v = answers_in.get(qid)
+        bad = f"Некорректный ответ на вопрос {n}."
+        if kind in ("scale", "choice"):
+            top = len(qu["labels"] if kind == "scale" else qu["options"])
+            if v is None:
+                if qu.get("required"):
+                    return None, (f"Оцените вопрос {n} по шкале от 1 до {top}." if kind == "scale" else f"Выберите ответ на вопрос {n}."), qid
+            elif not _int(v) or not 1 <= v <= top:
+                return None, bad, qid
+            else:
+                answers[qid] = v
+        elif kind == "multi":
+            if v is None or v == []:
+                if qu.get("required"):
+                    return None, f"Выберите ответ на вопрос {n}.", qid
+            else:
+                if not isinstance(v, list) or not all(_int(i) and 1 <= i <= len(qu["options"]) for i in v) or len(set(v)) != len(v):
+                    return None, bad, qid
+                if len(v) > 1 and any(qu["options"][i - 1].get("exclusive") for i in v):
+                    return None, f"В вопросе {n} нельзя выбрать этот вариант вместе с другими.", qid
+                answers[qid] = sorted(v)
+                if any(qu["options"][i - 1].get("other") for i in v):
+                    t = _text(comments_in.get(qid + "_other"), MAX_OTHER)
+                    if t:
+                        comments[qid + "_other"] = t
+        elif kind == "matrix":
+            if v is None or v == {}:
+                if qu.get("required"):
+                    return None, f"Ответьте на вопрос {n}.", qid
+            else:
+                ids = {r["id"] for r in qu["rows"]}
+                if not isinstance(v, dict) or not set(v) <= ids or not all(_int(c) and 1 <= c <= len(qu["columns"]) for c in v.values()):
+                    return None, bad, qid
+                answers[qid] = {k: v[k] for k in v}
+        # the free text: an answer of a "text" question, or the follow-up of another one
+        t = _text(comments_in.get(qid), MAX_COMMENT)
+        fu = qu.get("followup")
+        if t and (kind == "text" or fu):
+            if kind != "text" and fu.get("when") and answers.get(qid) not in fu["when"]:
+                t = ""                                            # the follow-up is for the other answer: drop what a robot sent
+            if t:
+                comments[qid] = t
+    return {"answers": answers, "comments": comments, "general": ""}, "", ""
 
 
 def register_survey_receiver(app, *, settings, store: "SurveyStore | None" = None) -> None:

@@ -584,8 +584,12 @@ EN = {
     'первый и последний ответ': 'first and last answer',
     'среднее': 'average',
     'медиана': 'median',
-    'Комментарии': 'Comments',
-    'Общие комментарии': 'General comments',
     'Анкета лежит на портале, ответы анонимные и приходят сюда сами. Здесь они хранятся и показываются. Страница доступна только администратору.': 'The questionnaire is on the portal; answers are anonymous and arrive here by themselves. They are stored and shown here. Administrators only.',
-    'общая оценка IT-команды (из 10)': 'overall rating of the IT team (out of 10)',
+    'из': 'out of',
+    'можно было выбрать несколько вариантов: проценты считаются от числа ответивших': 'several options could be chosen: percentages are of those who answered',
+    'Свои варианты («другое»)': 'Own options ("other")',
+    'Часто': 'Often',
+    'Ответы': 'Answers',
+    'Уточнения': 'Clarifications',
 }
+

@@ -633,18 +633,11 @@ td.cell.vr-flash-cell { outline: 2px solid #f0b400; outline-offset: -2px; animat
 .so-kpi span { color: #6b6b66; font-size: 13px; }
 .so-q { border: 1px solid #dcdad2; background: #fff; padding: 14px 16px; margin-bottom: 12px; break-inside: avoid; }
 .so-q h3 { font-size: 16px; margin: 0 0 10px; } .so-q h3 span { color: #6b6b66; margin-right: 4px; }
-.so-row { display: grid; grid-template-columns: 160px 1fr; gap: 16px; align-items: end; }
+.so-row { display: grid; grid-template-columns: 170px 1fr; gap: 16px; align-items: center; }
 .so-avg { font: 600 34px/1 Georgia, serif; } .so-avg small { display: block; margin-top: 4px; font: 13px sans-serif; color: #6b6b66; }
-.so-hist { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; align-items: end; height: 92px; }
-.so-hist div { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; font-size: 11px; }
-.so-hist i { display: block; width: 100%; min-height: 2px; }
-.so-hist .l i { background: #b3261e; } .so-hist .m i { background: #c98a00; } .so-hist .h i { background: #2e7d4f; }
-.so-hist em { font-style: normal; font-size: 11px; }
-.so-axis { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; text-align: center; font-size: 11px; color: #6b6b66; margin-top: 3px; }
 .so-shares { font-size: 13px; color: #6b6b66; margin-top: 8px; }
 .so-q details { margin-top: 8px; } .so-q summary { cursor: pointer; font-size: 14px; }
 .so-cm { border-left: 3px solid #dcdad2; padding: 4px 10px; margin: 8px 0; white-space: pre-wrap; word-break: break-word; } .so-cm small { display: block; color: #6b6b66; }
-.so-gen { margin: 22px 0 8px; font-size: 18px; }
 @media (max-width: 600px) { .so-row { grid-template-columns: 1fr; } }
 
 /* Опросы: вопросы с готовыми вариантами */
@@ -653,4 +646,16 @@ td.cell.vr-flash-cell { outline: 2px solid #f0b400; outline-offset: -2px; animat
 .so-opt-t b { white-space: nowrap; } .so-opt-t small { font-weight: 400; color: #6b6b66; }
 .so-opt-b { height: 8px; background: #ecebe5; }
 .so-opt-b i { display: block; height: 100%; min-width: 2px; }
-.so-opt-b .t-g { background: #2e7d4f; } .so-opt-b .t-m { background: #c98a00; } .so-opt-b .t-b { background: #b3261e; }
+.so-opt-b .t-n { background: #8a7440; } .so-opt-b .t-g { background: #2e7d4f; } .so-opt-b .t-m { background: #c98a00; } .so-opt-b .t-b { background: #b3261e; }
+
+.so-sec { font-size: 18px; margin: 26px 0 6px; padding-bottom: 4px; border-bottom: 2px solid #c8a45a; } .so-sec span { color: #6b6b66; }
+.so-sec-i { margin: 0 0 10px; font-size: 14px; }
+.so-note { margin: -4px 0 10px; font-size: 13px; color: #6b6b66; }
+.so-mx-w { overflow-x: auto; }
+.so-mx { border-collapse: collapse; width: 100%; font-size: 13px; }
+.so-mx th, .so-mx td { padding: 6px 8px; border-bottom: 1px solid #ecebe5; text-align: center; vertical-align: middle; }
+.so-mx thead th { font-weight: 600; font-size: 12px; color: #6b6b66; }
+.so-mx tbody th { text-align: left; font-weight: 500; min-width: 190px; }
+.so-mx small { display: block; font-size: 11px; color: #6b6b66; font-weight: 400; }
+.so-mx td { background: rgba(138, 116, 64, var(--a, 0)); } .so-mx td.hot { background: rgba(179, 38, 30, var(--a, 0)); }
+.so-mx .so-mx-s { font-weight: 700; background: none !important; }

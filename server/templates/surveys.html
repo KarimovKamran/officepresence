@@ -22,36 +22,57 @@
 {% else %}
 <div class="so-kpis">
     <div class="so-kpi"><b>{{ r.count }}</b><span>{{ _('ответов') }}</span></div>
-    <div class="so-kpi"><b>{{ '%.2f'|format(r.rating) if r.rating is not none else '—' }}</b><span>{{ _('общая оценка IT-команды (из 10)') }}</span></div>
+    {% for k in r.kpis %}
+    <div class="so-kpi"><b>{{ '%.2f'|format(k.avg) if k.avg is not none else '—' }}</b><span>{{ k.label }} ({{ _('из') }} {{ k.max }})</span></div>
+    {% endfor %}
     <div class="so-kpi"><b class="so-small">{{ r.first }}<br>{{ r.last }}</b><span>{{ _('первый и последний ответ') }}</span></div>
 </div>
 
-{% for x in r.questions %}
-<section class="so-q">
-    <h3><span>{{ loop.index }}.</span> {{ x.q.text }}</h3>
-    {% if x.kind == 'choice' %}
-    <div class="so-opts">
-        {% for o in x.options %}
-        <div class="so-opt">
-            <div class="so-opt-t"><span>{{ o.label }}</span><b>{{ o.pct }}% <small>({{ o.n }})</small></b></div>
-            <div class="so-opt-b"><i class="t-{{ o.tone }}" style="width:{{ o.pct }}%"></i></div>
-        </div>
-        {% endfor %}
+{% macro bars(list) %}
+<div class="so-opts">
+    {% for o in list %}
+    <div class="so-opt">
+        <div class="so-opt-t"><span>{{ o.label }}</span><b>{{ o.pct }}% <small>({{ o.n }})</small></b></div>
+        <div class="so-opt-b"><i class="t-{{ o.tone }}" style="width:{{ o.pct }}%"></i></div>
     </div>
-    <div class="so-shares">{{ _('ответов') }}: {{ x.n }}</div>
-    {% else %}
+    {% endfor %}
+</div>
+{% endmacro %}
+{% macro quotes(list) %}{% for c in list %}<div class="so-cm"><small>{{ c.at }}</small>{{ c.text }}</div>{% endfor %}{% endmacro %}
+
+{% for sec in r.sections %}
+<h3 class="so-sec"><span>{{ sec.n }}.</span> {{ sec.title }}</h3>
+{% if sec.intro %}<p class="muted so-sec-i">{{ sec.intro }}</p>{% endif %}
+{% for x in sec.qs %}
+<section class="so-q">
+    <h3><span>{{ x.num }}.</span> {{ x.q.text }}</h3>
+    {% if x.q.note %}<p class="so-note">{{ x.q.note }}</p>{% endif %}
+    {% if x.kind == 'scale' %}
     <div class="so-row">
         <div class="so-avg">{{ '%.2f'|format(x.avg) if x.avg is not none else '—' }}<small>{{ _('среднее') }} · {{ _('медиана') }} {{ '%g'|format(x.median) if x.median is not none else '—' }} · {{ _('ответов') }} {{ x.n }}</small></div>
-        <div>
-            <div class="so-hist">{% for c in x.dist %}{% set v = x.scale[loop.index0] %}<div class="{{ 'l' if v <= 4 else ('m' if v <= 7 else 'h') }}" title="{{ v }}: {{ c }}"><em>{{ c if c else '' }}</em><i style="height:{{ (c / x.dist_max * 70)|round|int if x.dist_max else 0 }}px"></i></div>{% endfor %}</div>
-            <div class="so-axis">{% for v in x.scale %}<span>{{ v }}</span>{% endfor %}</div>
-        </div>
+        {{ bars(x.bars) }}
     </div>
-    <div class="so-shares">1–4: {{ x.low_share }}% · 8–10: {{ x.high_share }}%</div>
+    {% elif x.kind in ('choice', 'multi') %}
+    {{ bars(x.bars) }}
+    <div class="so-shares">{{ _('ответов') }}: {{ x.n }}{% if x.kind == 'multi' %} · {{ _('можно было выбрать несколько вариантов: проценты считаются от числа ответивших') }}{% endif %}</div>
+    {% if x.others %}<details><summary>{{ _('Свои варианты («другое»)') }}: {{ x.others|length }}</summary>{{ quotes(x.others) }}</details>{% endif %}
+    {% elif x.kind == 'matrix' %}
+    <div class="so-mx-w"><table class="so-mx">
+        <thead><tr><th></th>{% for c in x.cols %}<th>{{ c.label }}</th>{% endfor %}{% if x.has_hot %}<th>{{ _('Часто') }}</th>{% endif %}</tr></thead>
+        <tbody>
+        {% for row in x.rows %}
+        <tr><th>{{ row.label }}<small>{{ row.n }}</small></th>
+            {% for c in row.cells %}<td style="--a:{{ (c.pct / 100 * 0.55)|round(2) }}" class="{{ 'hot' if c.hot else '' }}">{{ c.pct }}%<small>{{ c.n }}</small></td>{% endfor %}
+            {% if x.has_hot %}<td class="so-mx-s">{{ row.hot_pct }}%</td>{% endif %}</tr>
+        {% endfor %}
+        </tbody></table></div>
+    <div class="so-shares">{{ _('ответов') }}: {{ x.n }}</div>
+    {% else %}
+    <div class="so-shares">{{ _('ответов') }}: {{ x.n }}</div>
     {% endif %}
-    {% if x.comments %}<details><summary>{{ _('Комментарии') }}: {{ x.comments|length }}</summary>{% for c in x.comments %}<div class="so-cm"><small>{{ c.at }}</small>{{ c.text }}</div>{% endfor %}</details>{% endif %}
+    {% if x.texts %}<details {{ 'open' if x.kind == 'text' and x.texts|length <= 5 }}><summary>{{ _('Ответы') if x.kind == 'text' else _('Уточнения') }}: {{ x.texts|length }}</summary>{{ quotes(x.texts) }}</details>{% endif %}
 </section>
 {% endfor %}
-{% if r.general %}<h3 class="so-gen">{{ _('Общие комментарии') }}: {{ r.general|length }}</h3>{% for c in r.general %}<div class="so-cm"><small>{{ c.at }}</small>{{ c.text }}</div>{% endfor %}{% endif %}
+{% endfor %}
 {% endif %}
 {% endblock %}
