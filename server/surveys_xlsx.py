@@ -72,6 +72,7 @@ def _axes(ch, *, pct: bool = True, horizontal: bool = True):
     ch.y_axis.number_format = "0%" if pct else "0.0"
     if horizontal:
         ch.x_axis.scaling.orientation = "maxMin"               # the first option on top, as in the table
+        ch.y_axis.crosses = "max"                              # ... and the scale at the bottom, not above the first bar
     ch.legend = None
 
 
@@ -93,6 +94,16 @@ def _bar_chart(ws, title: str, first: int, last: int, tones: list[str]):
     ch.y_axis.scaling.min, ch.y_axis.scaling.max = 0, 1
     ch.width, ch.height = 17, 7
     return ch
+
+
+def _add(ws, ch, anchor: str):
+    """Puts the chart on the sheet. The title and the legend must not overlay the plot: Excel draws them over the data
+    unless "overlay" is said to be false."""
+    if ch.title is not None:
+        ch.title.overlay = False
+    if ch.legend is not None:
+        ch.legend.overlay = False
+    ws.add_chart(ch, anchor)
 
 
 def _title_wrap(text: str, width: int = 70) -> str:
@@ -141,7 +152,7 @@ def build(defn: dict, rows: list[dict], tz: ZoneInfo) -> bytes:
         _axes(ch, pct=False)
         ch.y_axis.scaling.min, ch.y_axis.scaling.max = 0, R["kpis"][0]["max"]
         ch.width, ch.height = 17, 6
-        ws.add_chart(ch, "F5")
+        _add(ws, ch, "F5")
     r = max(r + 1, 19)
 
     # ---- answers per day
@@ -169,7 +180,7 @@ def build(defn: dict, rows: list[dict], tz: ZoneInfo) -> bytes:
         _axes(ch, pct=False, horizontal=False)
         ch.y_axis.number_format = "0"
         ch.width, ch.height = 17, 6.5
-        ws.add_chart(ch, f"F{d_first - 2}")
+        _add(ws, ch, f"F{d_first - 2}")
         r = max(r + 1, d_first - 2 + 14)
 
     if not R["count"]:
@@ -215,7 +226,7 @@ def build(defn: dict, rows: list[dict], tz: ZoneInfo) -> bytes:
                     _put(ws, r, 4, x["median"], font=_f(size=9, bold=True, color=MUTED), fmt="0.#", align=Alignment(horizontal="center"))
                 r += 1
                 if x["n"]:
-                    ws.add_chart(_bar_chart(ws, _title_wrap(f"В{x['num']}. {q.get('short', '')}"), first, last, [TONE[b["tone"]] for b in x["bars"]]), f"F{top}")
+                    _add(ws, _bar_chart(ws, _title_wrap(f"В{x['num']}. {q.get('short', '')}"), first, last, [TONE[b["tone"]] for b in x["bars"]]), f"F{top}")
                 r = max(r, top + BAR_ROWS)
                 if x.get("others"):
                     _put(ws, r, 2, f"Свои варианты («другое»): {len(x['others'])} — на листе «Комментарии».", font=_f(size=9, color=MUTED)); r += 1
@@ -257,7 +268,7 @@ def build(defn: dict, rows: list[dict], tz: ZoneInfo) -> bytes:
                     ch.y_axis.number_format = "0%"
                     ch.legend = Legend(); ch.legend.position = "b"
                     ch.width, ch.height = 25, max(7.0, 0.9 * len(x["rows"]) + 3.5)
-                    ws.add_chart(ch, f"B{r}")
+                    _add(ws, ch, f"B{r}")
                     r += int(ch.height / 0.53) + 2
             else:                                              # text
                 _put(ws, r, 2, f"Открытых ответов: {x['n']} — на листе «Комментарии».", font=_f(size=10, color=MUTED)); r += 1
