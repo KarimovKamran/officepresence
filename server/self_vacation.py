@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from flask import Flask, abort, flash, redirect, render_template, request, session, url_for  # noqa: E402
 
-from server.attendance_db import AttendanceStore, _norm  # noqa: E402
+from server.attendance_db import HR_UI_LABELS, UI_LABELS, AttendanceStore, _norm  # noqa: E402
 from server.db import PresenceRepository  # noqa: E402
 from server.i18n import register_i18n, t  # noqa: E402
 from server.settings import DEFAULT_CONFIG_PATH, Settings, load_settings  # noqa: E402
@@ -193,10 +193,35 @@ def create_self_app(settings: Settings | None = None) -> Flask:
         periods.sort(key=lambda p: (p["first"], p["kind"]))
         for p in periods:
             p["cancel_from"] = max(p["first"], today) if p["kind"] == "pv" else None
+        mark = store.mark_info(emp.id, today)             # (kind, who put it) of TODAY
+        mine = bool(mark and mark[0] == "remote" and mark[1].startswith("self:"))
+        mark_label = ""
+        if mark and mark[0] != "remote":
+            mark_label = {**UI_LABELS, **HR_UI_LABELS}.get(mark[0], mark[0])
         return render_template(
             "self_vacation.html", who=who, problem="", emp=emp, today=today, max_date=today + timedelta(days=_FAR_FUTURE_DAYS),
-            counters=counters, periods=periods, max_days=cfg["max_days"],
+            counters=counters, periods=periods, max_days=cfg["max_days"], today_mark=mark[0] if mark else "", today_mine=mine,
+            today_label=mark_label,
         )
+
+    @app.post("/remote")
+    def remote():
+        """"I work from home today": the mark "Удалёнка" for TODAY (the day of the employee's own office), or taking it back."""
+        who = who_am_i()
+        if who.status != "ok":
+            flash(_problem(who.status))
+            return redirect(url_for("home"))
+        emp = who.employee
+        today = today_for(emp)
+        if request.form.get("action") == "clear":
+            flash(t("Отметка об удалённой работе снята.") if store.self_clear_remote(emp.id, today, actor(who))
+                  else t("Снимать нечего: отметку об удалёнке поставили не вы."))
+        else:
+            res = store.self_set_remote(emp.id, today, actor(who))
+            flash({"added": t("Готово: сегодня вы отмечены как работающий удалённо. Отметка появилась в календаре."),
+                   "already": t("Сегодня вы уже отмечены как работающий удалённо."),
+                   "blocked": t("На сегодня в календаре уже стоит другая отметка, её меняет HR или ассистент.")}[res])
+        return redirect(url_for("home"))
 
     @app.post("/plan")
     def plan():

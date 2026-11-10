@@ -22,6 +22,28 @@
     <div class="muted small">{{ _('Вы определены по компьютеру') }}: {{ who.host or '—' }} · {{ who.domain ~ '\\' if who.domain else '' }}{{ who.user }}. {{ _('Выбрать другого сотрудника нельзя.') }}</div>
 </section>
 
+<section class="sv-box sv-today">
+    <h2 class="sv-h">{{ _('Сегодня') }}, {{ today.strftime('%d.%m.%Y') }}</h2>
+    {% if today_mark == 'remote' %}
+    <p><span class="sv-st sv-st-remote">{{ _('Удалёнка') }}</span> {{ _('Вы отмечены как работающий удалённо. Отметка видна в календаре.') }}</p>
+    {% if today_mine %}
+    <form method="post" action="{{ url_for('remote') }}" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="clear">
+        <button type="submit" class="link-button">{{ _('Снять отметку — я сегодня в офисе') }}</button>
+    </form>
+    {% endif %}
+    {% elif today_mark %}
+    <p><span class="sv-st">{{ _(today_label) }}</span> {{ _('На сегодня в календаре уже стоит эта отметка, её меняет HR или ассистент.') }}</p>
+    {% else %}
+    <form method="post" action="{{ url_for('remote') }}" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit">{{ _('Я сегодня на удалёнке') }}</button>
+    </form>
+    <p class="muted small">{{ _('Кнопка ставит в календаре отметку «Удалёнка» на сегодня. Передумали — её можно снять здесь же.') }}</p>
+    {% endif %}
+</section>
+
 <section class="sv-counters" aria-label="{{ _('Дни отпуска') }}">
     <div class="sv-cnt"><span class="sv-n">{{ '%g'|format(counters.ent) }}</span><span class="sv-l">{{ _('Положено') }}</span></div>
     <div class="sv-cnt"><span class="sv-n">{{ counters.v }}</span><span class="sv-l">{{ _('Взято') }}</span></div>

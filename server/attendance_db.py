@@ -103,6 +103,8 @@ AUDIT_LABELS = {
     "users-delete-packets": "Удалены пакеты пользователя",
     "self-plan": "Самообслуживание: отпуск запланирован сотрудником",
     "self-plan-clear": "Самообслуживание: плановый отпуск отменён",
+    "self-remote": "Самообслуживание: отмечена удалёнка",
+    "self-remote-clear": "Самообслуживание: отметка удалёнки снята",
     "absence": "Отметка в календаре",
     "absence-clear": "Отметка снята",
     "late": "Late arrival",
@@ -890,6 +892,43 @@ class AttendanceStore:
                                     + (f", пропущено (уже есть отметка): {blocked}" if blocked else "")),
                 )
         return added, already, blocked
+
+    def mark_info(self, employee_id: int, day: date) -> Optional[tuple[str, str]]:
+        """(kind, who put it) of the mark of the day, None without a mark."""
+        with self._connect() as conn:
+            r = conn.execute("SELECT kind, updated_by FROM att_absences WHERE employee_id = ? AND day = ?", (employee_id, day.isoformat())).fetchone()
+        return (r["kind"], r["updated_by"] or "") if r else None
+
+    def self_set_remote(self, employee_id: int, day: date, username: str) -> str:
+        """The employee marks his own day as remote work ("Удалёнка"): 'added', 'already' (the day is already remote) or 'blocked'
+        (another mark stands there: vacation, sick leave, trip, an assistant's mark...; it is never overwritten)."""
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            emp = conn.execute("SELECT full_name FROM att_employees WHERE id = ?", (employee_id,)).fetchone()
+            if emp is None:
+                raise ValueError("Сотрудник не найден.")
+            cur = conn.execute("SELECT kind FROM att_absences WHERE employee_id = ? AND day = ?", (employee_id, day.isoformat())).fetchone()
+            if cur is not None:
+                return "already" if cur["kind"] == "remote" else "blocked"
+            conn.execute("INSERT INTO att_absences (employee_id, day, kind, updated_by, updated_at) VALUES (?, ?, 'remote', ?, ?)",
+                         (employee_id, day.isoformat(), username, now))
+            conn.execute("INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, 'self-remote', ?)",
+                         (now, username, f"{emp['full_name']}: {day.isoformat()}"))
+        return "added"
+
+    def self_clear_remote(self, employee_id: int, day: date, username: str) -> bool:
+        """Takes back the remote mark the employee put himself (updated_by 'self:...'); a mark put by HR or an assistant stays."""
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            emp = conn.execute("SELECT full_name FROM att_employees WHERE id = ?", (employee_id,)).fetchone()
+            if emp is None:
+                raise ValueError("Сотрудник не найден.")
+            n = conn.execute("DELETE FROM att_absences WHERE employee_id = ? AND day = ? AND kind = 'remote' AND updated_by LIKE 'self:%'",
+                             (employee_id, day.isoformat())).rowcount
+            if n:
+                conn.execute("INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, 'self-remote-clear', ?)",
+                             (now, username, f"{emp['full_name']}: {day.isoformat()}"))
+        return bool(n)
 
     def cancel_planned_days(self, employee_id: int, days: list[date], username: str) -> int:
         """The employee takes back his own planned vacation: removes the PV mark (and only PV: nothing HR approved or
