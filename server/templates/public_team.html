@@ -25,6 +25,7 @@
 </div>
 
 <div class="team-bar">
+    {% if pdf_ok %}<a href="{{ url_for('public_team_pdf') }}" class="btn-link" download title="{{ _('Файл как в презентации: логотип, разделы, ряды сотрудников') }}">{{ _('Скачать PDF') }}</a>{% endif %}
     <input type="search" id="team-search" class="hol-name" placeholder="{{ _('Поиск: имя, должность, практика, город') }}" autocomplete="off" aria-label="{{ _('Поиск: имя, должность, практика, город') }}">
     <span class="muted small" id="team-count" data-total="{{ total }}">{{ _('Показано: {n}', n=total) }}</span>
 </div>

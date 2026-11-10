@@ -519,6 +519,7 @@ EN = {
     'Наша команда: карточка удалена': 'Our team: card deleted',
     'Наша команда: фото изменено': 'Our team: photo changed',
     'Наша команда: порядок изменён': 'Our team: order changed',
+    'Наша команда: скачан PDF': 'Our team: PDF downloaded',
     'Наша команда: разделы': 'Our team: sections',
     'Наша команда: привязка к сотрудникам': 'Our team: linking to employees',
     'Наша команда: загрузка из презентации': 'Our team: loaded from the presentation',
@@ -611,7 +612,17 @@ EN = {
     'Поиск: имя, логин, компьютер или отдел': 'Search: name, login, computer or department',
     'Найдено строк: {n}': 'Rows found: {n}',
     'Без отдела': 'No department',
+    'Скачать PDF': 'Download PDF',
+    'Файл как в презентации: логотип, разделы, ряды сотрудников, только то, что на опубликованной странице': 'A file like the presentation: logo, sections, rows of people, only what is on the published page',
+    'Файл как в презентации: логотип, разделы, ряды сотрудников': 'A file like the presentation: logo, sections, rows of people',
+    'Для скачивания PDF на сервере нужен пакет reportlab: pip install reportlab, затем перезапустить службу.': 'To download the PDF the server needs the reportlab package: pip install reportlab, then restart the service.',
+    'Скачать PDF': 'Download PDF',
+    'Файл как в презентации: логотип, разделы, ряды сотрудников, только то, что на опубликованной странице': 'A file like the presentation: logo, sections, rows of people, only what is on the published page',
+    'Файл как в презентации: логотип, разделы, ряды сотрудников': 'A file like the presentation: logo, sections, rows of people',
+    'Для скачивания PDF на сервере нужен пакет reportlab: pip install reportlab, затем перезапустить службу.': 'To download the PDF the server needs the reportlab package: pip install reportlab, then restart the service.',
 }
+
+
 
 
 

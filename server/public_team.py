@@ -27,6 +27,7 @@ from flask import Response, abort, make_response, render_template, request
 
 from server.qr import qr_svg
 from server.team import TeamStore, build_view
+from server.team_pdf import available as pdf_available
 
 COMPANY = "White Square Partners"
 
@@ -165,9 +166,19 @@ def register_public_team(app, *, settings, store, team: TeamStore) -> None:
             if card:
                 qr_ver[it["m"].id] = hashlib.sha1(card.encode("utf-8")).hexdigest()[:8]
         resp = make_response(render_template("public_team.html", tree=tree, total=len(items),
-                                             qr_svg=qr_svg(vcf_url), contacts=contacts, vcf_url=vcf_url, qr_ver=qr_ver))
+                                             qr_svg=qr_svg(vcf_url), contacts=contacts, vcf_url=vcf_url, qr_ver=qr_ver,
+                                             pdf_ok=pdf_available()))
         resp.headers["Cache-Control"] = "no-store"
         resp.headers["X-Robots-Tag"] = "noindex, nofollow"
+        return resp
+
+    @app.get("/public/team/download.pdf")
+    def public_team_pdf():
+        from server import team_pdf as tp
+        try:
+            resp = tp.pdf_response(team, build_view(team, emp_map(), public=True), getattr(settings, "timezone", "Europe/Moscow"))
+        except RuntimeError:
+            abort(404)                       # no reportlab on the server: there is no file (the button is not shown either)
         return resp
 
     @app.get("/public/team/contacts.vcf")

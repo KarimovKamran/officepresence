@@ -25,6 +25,7 @@
 <div class="team-bar">
     <a href="{{ url_for('team_member_new') }}" class="btn-link">{{ _('+ Добавить сотрудника') }}</a>
     <a href="{{ url_for('team_sections') }}">{{ _('Разделы') }}</a>
+    <a href="{{ url_for('team_pdf') }}" class="btn-link" title="{{ _('Файл как в презентации: логотип, разделы, ряды сотрудников, только то, что на опубликованной странице') }}">{{ _('Скачать PDF') }}</a>
     <form method="post" action="{{ url_for('team_autolink') }}" class="inline-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="link-button" title="{{ _('Привязать карточки к людям из списка «Сотрудники» по совпадению имени') }}">{{ _('Привязать к сотрудникам автоматически') }}</button>

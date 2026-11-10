@@ -650,6 +650,19 @@ def register_team_routes(app, *, settings, repository, store, team: TeamStore, l
             public_on=bool((getattr(settings, "public_team", None) or {"enabled": True}).get("enabled")),
         )
 
+    @app.get("/team/download.pdf")
+    @team_required
+    def team_pdf():
+        """The file of the PUBLISHED page (hidden cards are not in it): what the editors send to partners and clients."""
+        from server import team_pdf as tp
+        try:
+            resp = tp.pdf_response(team, build_view(team, emp_map(), public=True), getattr(settings, "timezone", "Europe/Moscow"))
+        except RuntimeError:
+            flash(t("Для скачивания PDF на сервере нужен пакет reportlab: pip install reportlab, затем перезапустить службу."))
+            return redirect(url_for("team_page"))
+        store.audit(user(), "team-pdf", "")
+        return resp
+
     @app.post("/team/seed")
     @team_required
     def team_seed():
