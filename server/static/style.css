@@ -672,3 +672,7 @@ td.cell.vr-flash-cell { outline: 2px solid #f0b400; outline-offset: -2px; animat
 .dash-table tr.dash-dep td span { color: var(--ink-dim); }
 .dash-table tbody.dash-grp:first-of-type tr.dash-dep td { border-top: 1px solid var(--line); }
 [hidden].dash-row, .dash-row[hidden], .dash-grp[hidden], .dash-sec[hidden] { display: none !important; }
+
+.ts-arrows { display: inline-flex; gap: 2px; margin-left: 12px; vertical-align: middle; font: 400 16px var(--sans); letter-spacing: 0; }
+.ts-arrows .link-button, .team-sec-row .link-button { padding: 0 4px; }
+.ts-arrows .link-button[disabled], .team-sec-row .link-button[disabled] { opacity: .3; cursor: default; text-decoration: none; }

@@ -1,5 +1,14 @@
 {% extends "base.html" %}
 {% from "_team_card.html" import lines with context %}
+{% macro sec_arrows(sid, first, last) -%}
+<form method="post" action="{{ url_for('team_sections_save') }}" class="inline-form ts-arrows">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="id" value="{{ sid }}">
+    <input type="hidden" name="back" value="team">
+    <button type="submit" name="action" value="up" class="link-button" title="{{ _('Раздел выше') }}" aria-label="{{ _('Раздел выше') }}" {{ 'disabled' if first else '' }}>▲</button>
+    <button type="submit" name="action" value="down" class="link-button" title="{{ _('Раздел ниже') }}" aria-label="{{ _('Раздел ниже') }}" {{ 'disabled' if last else '' }}>▼</button>
+</form>
+{%- endmacro %}
 {% block title %}{{ _('Наша команда') }} — OfficePresence{% endblock %}
 {% block container_class %}wide{% endblock %}
 {% block content %}
@@ -35,13 +44,15 @@
 </div>
 
 {% for block in tree %}
-<section class="ts">
+<section class="ts" id="s{{ block.section.id }}">
     <h2 class="ts-h">{{ block.section.name or _('Без раздела') }}
-        {% if block.section.id %}<a class="ts-add" href="{{ url_for('team_member_new', section=block.section.id) }}">{{ _('+ добавить') }}</a>{% endif %}</h2>
+        {% if block.section.id %}<a class="ts-add" href="{{ url_for('team_member_new', section=block.section.id) }}">{{ _('+ добавить') }}</a>
+        {{ sec_arrows(block.section.id, loop.first, loop.last) }}{% endif %}</h2>
     {% if block.members %}{{ lines(block.lines, edit=True) }}{% endif %}
     {% for child in block.children %}
-    <section class="ts-sub">
-        <h3 class="ts-h2">{{ child.section.name }} <a class="ts-add" href="{{ url_for('team_member_new', section=child.section.id) }}">{{ _('+ добавить') }}</a></h3>
+    <section class="ts-sub" id="s{{ child.section.id }}">
+        <h3 class="ts-h2">{{ child.section.name }} <a class="ts-add" href="{{ url_for('team_member_new', section=child.section.id) }}">{{ _('+ добавить') }}</a>
+            {{ sec_arrows(child.section.id, loop.first, loop.last) }}</h3>
         {{ lines(child.lines, edit=True) }}
     </section>
     {% endfor %}

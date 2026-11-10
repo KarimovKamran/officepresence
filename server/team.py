@@ -292,6 +292,28 @@ class TeamStore:
         with self._connect() as conn:
             conn.execute("UPDATE team_sections SET name = ?, parent_id = ?, sort_order = ? WHERE id = ?", (name, parent_id, sort_order, section_id))
 
+    def move_section(self, section_id: int, direction: int) -> bool:
+        """Swap the place with the neighbour of the same level (top-level sections among themselves, sub-sections inside their
+        section); direction -1 = up, +1 = down. The numbers are renumbered, so equal numbers (typed by hand) do not break the swap."""
+        sec = self.get_section(section_id)
+        if sec is None:
+            return False
+        sections = self.list_sections()
+        ids = {s.id for s in sections}
+        top = sec.parent_id is None or sec.parent_id not in ids               # a section whose parent is gone counts as a top-level one
+        peers = [s for s in sections if (s.parent_id is None or s.parent_id not in ids) == top and (top or s.parent_id == sec.parent_id)]
+        order = [s.id for s in peers]
+        i = order.index(section_id)
+        j = i + direction
+        if j < 0 or j >= len(order):
+            return False
+        order[i], order[j] = order[j], order[i]
+        base = min(s.sort_order for s in peers)
+        with self._connect() as conn:
+            for n, sid in enumerate(order):
+                conn.execute("UPDATE team_sections SET sort_order = ? WHERE id = ?", (base + n * 10, sid))
+        return True
+
     def delete_section(self, section_id: int) -> None:
         with self._connect() as conn:
             if conn.execute("SELECT 1 FROM team_members WHERE section_id = ? LIMIT 1", (section_id,)).fetchone() or conn.execute(
@@ -810,7 +832,11 @@ def register_team_routes(app, *, settings, repository, store, team: TeamStore, l
         for m in team.list_members():
             counts[m.section_id] = counts.get(m.section_id, 0) + 1
         tree = team.section_tree()
-        rows = [(sec, 0) if i == 0 else (sec, 1) for top, kids in tree for i, sec in enumerate([top] + kids)]
+        # (section, level, first among its neighbours, last among its neighbours): for the arrows ▲ ▼
+        rows = []
+        for ti, (top, kids) in enumerate(tree):
+            rows.append((top, 0, ti == 0, ti == len(tree) - 1))
+            rows += [(kid, 1, ki == 0, ki == len(kids) - 1) for ki, kid in enumerate(kids)]
         return render_template("team_sections.html", tree=tree, rows=rows, counts=counts, has_kids={top.id for top, kids in tree if kids})
 
     @app.post("/team/sections")
@@ -829,6 +855,14 @@ def register_team_routes(app, *, settings, repository, store, team: TeamStore, l
                 team.update_section(sid, request.form.get("name", ""), _int(request.form.get("parent_id")), _int(request.form.get("sort_order")) or 0)
                 store.audit(user(), "team-section", f"{request.form.get('name', '').strip()}")
                 flash(t("Сохранено."))
+            elif action in ("up", "down"):
+                sid = _int(request.form.get("id"))
+                if sid is None or team.get_section(sid) is None:
+                    abort(400)
+                if team.move_section(sid, -1 if action == "up" else 1):
+                    store.audit(user(), "team-section", f"{team.get_section(sid).name} {'▲' if action == 'up' else '▼'}")
+                if request.form.get("back") == "team":                           # the arrows on the page itself
+                    return redirect(url_for("team_page") + f"#s{sid}")
             elif action == "delete":
                 sid = _int(request.form.get("id"))
                 if sid is None:
