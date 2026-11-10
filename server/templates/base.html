@@ -33,7 +33,7 @@
             <a href="{{ url_for('hr_page') }}" class="{{ 'active' if request.endpoint in ('hr_page', 'hr_export', 'hr_summary') else '' }}">{{ _('HR-календарь') }}{% set vn = vac_unseen_count() if vac_unseen_count is defined else 0 %}{% if vn %}<span class="nav-badge" title="{{ _('Новые запросы на отпуск от сотрудников') }}">{{ vn }}</span>{% endif %}</a>
             {% if session.get('role') == 'hr' %}<a href="{{ url_for('hr_employees_page') }}" class="{{ 'active' if request.endpoint in ('hr_employees_page', 'hr_employee_edit') else '' }}">{{ _('Сотрудники') }}</a>{% endif %}
             {% endif %}
-            {% if session.get('role') in ('admin', 'hr') or (session.get('role') == 'assistant' and not session.get('offices')) %}
+            {% if can_edit_team() %}
             <a href="{{ url_for('team_page') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('team_') else '' }}">{{ _('Наша команда') }}</a>
             {% endif %}
             {% if session.get('role') == 'admin' %}

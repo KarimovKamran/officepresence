@@ -2,8 +2,9 @@
 "Наша команда" — the team directory (photo, name, position, practice description, contacts) of the firm.
 
 Two faces:
-  /team             the EDITOR (login): admin, the HR role and an assistant of ALL offices can see and change it;
-                    an office-limited assistant cannot open it at all (403, no menu link);
+  /team             the EDITOR (login): admin, the HR role, an assistant of ALL offices and an assistant limited only to the
+                    offices of config public_team.editor_offices (default Москва) can see and change it;
+                    an assistant of any other office cannot open it at all (403, no menu link);
   /public/team      the published page for everybody who reaches the web port (no login), see server/public_team.py.
                     It is live: whatever the editors save is there at once, a card with "show on the published page"
                     switched off is not sent to it.
@@ -26,7 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from flask import Response, abort, flash, redirect, render_template, request, session, url_for
+from flask import Response, abort, current_app, flash, redirect, render_template, request, session, url_for
 
 from server.i18n import t
 
@@ -483,13 +484,25 @@ def _int(value) -> Optional[int]:
 
 
 def team_access() -> bool:
-    """Who edits the page: the admin, the HR role and an assistant of ALL offices (not an office-limited one)."""
+    """Who edits the page: the admin, the HR role, an assistant of ALL offices, and (v5.30) an assistant whose offices are all
+    in config public_team.editor_offices (default: Москва). An assistant with any other office cannot open it."""
     role = session.get("role")
-    return role in ("admin", "hr") or (role == "assistant" and not session.get("offices"))
+    if role in ("admin", "hr"):
+        return True
+    if role != "assistant":
+        return False
+    offices = session.get("offices")
+    if not offices:
+        return True
+    allowed = {o.casefold() for o in current_app.config.get("TEAM_EDITOR_OFFICES", ["Москва"])}
+    return all(str(o).casefold() in allowed for o in offices)
 
 
 def register_team_routes(app, *, settings, repository, store, team: TeamStore, login_required) -> None:
     import functools
+
+    app.config["TEAM_EDITOR_OFFICES"] = list((settings.public_team or {}).get("editor_offices", ["Москва"]))
+    app.jinja_env.globals["can_edit_team"] = team_access           # the menu link (templates/base.html)
 
     def team_required(view):
         @functools.wraps(view)

@@ -189,7 +189,7 @@ class Settings:
     # "enabled" (default true), "show_sick" (default false: sick leave appears as a neutral
     # "Отсутствует" because it is health information), "offices" (default null = every office).
     public_calendar: dict = None
-    # The login-free "Наша команда" page (/public/team, server/public_team.py). Keys: "enabled" (default true), "base_url" (optional, the address put into the QR code).
+    # The login-free "Наша команда" page (/public/team, server/public_team.py). Keys: "enabled" (default true), "base_url" (optional, the address put into the QR code), "editor_offices" (default ["Москва"]: an assistant limited ONLY to these offices may edit the team page too; [] = only the assistants of all offices).
     public_team: dict = None
     # The self-service vacation page (server/self_vacation.py): its OWN program and port (officepresence-self.service,
     # 8181), no login — the employee is recognised by the computer. Keys: "enabled" (default true), "port" (default 8181;
@@ -403,7 +403,10 @@ def _load_public_team(raw: dict) -> dict:
     base = str(cfg.get("base_url") or "").strip().rstrip("/")
     if base and not base.lower().startswith(("http://", "https://")):
         raise RuntimeError("config.json: \"public_team.base_url\" must start with http:// or https://.")
-    return {"enabled": bool(cfg.get("enabled", True)), "base_url": base}
+    eo = cfg.get("editor_offices", ["Москва"])
+    if not isinstance(eo, list) or not all(isinstance(x, str) and x.strip() for x in eo):
+        raise RuntimeError("config.json: \"public_team.editor_offices\" must be a list of office names, e.g. [\"Москва\"].")
+    return {"enabled": bool(cfg.get("enabled", True)), "base_url": base, "editor_offices": [x.strip() for x in eo]}
 
 
 def _load_surveys(raw: dict) -> dict:
