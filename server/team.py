@@ -13,6 +13,10 @@ The data lives in the same SQLite file as everything else (tables team_sections 
 stored in the database too, so a backup of the database is a backup of the team page). The very first start can be filled
 from the presentation "Команда White Square 23.10.2026" (server/team_seed/): the button "Загрузить из презентации".
 
+Cards stand in LINES (rows) inside a section, like the grades of the presentation: the founder and the managing partners, the partners,
+the counsels, the senior lawyers, ... Every card has a line number (a card with line 0 stands in the line of the card before it), cards
+with the same number are one centred row, a smaller number is higher; inside a row the order is the card's own order (◀ ▶).
+
 A card may be linked to a person of the "Сотрудники" list (attendance). A linked card shows the OFFICE of that person as its
 city and disappears from the published page when the person is hidden / deleted / "HR only" there (a person who left).
 """
@@ -91,6 +95,7 @@ class Member:
     photo_ver: int
     has_photo: bool
     locked: bool = False   # an obligatory member: always on the published page, cannot be hidden or deleted
+    line: int = 0          # the row inside the section (0 = the row of the card before it, see effective_lines)
 
     @property
     def phones(self) -> list[str]:
@@ -137,6 +142,24 @@ def prepare_photo(blob: bytes) -> tuple[bytes, str]:
     out = io.BytesIO()
     im.save(out, "WEBP", quality=82, method=4)
     return out.getvalue(), "image/webp"
+
+
+DEFAULT_LINE = 10
+
+
+def effective_lines(members: list) -> dict:
+    """{card id: the row it stands in}. A card with line 0 (a card added by hand in an old database) stands in the row of the card
+    before it in the section; the first card without any number is in the row 10."""
+    out: dict = {}
+    by_section: dict = {}
+    for m in members:
+        by_section.setdefault(m.section_id, []).append(m)
+    for items in by_section.values():
+        cur = None
+        for m in sorted(items, key=lambda x: (x.sort_order, x.id)):
+            cur = m.line if m.line > 0 else (cur if cur is not None else DEFAULT_LINE)
+            out[m.id] = cur
+    return out
 
 
 class TeamStore:
@@ -188,11 +211,34 @@ class TeamStore:
             if "locked" not in cols:
                 conn.execute("ALTER TABLE team_members ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
                 conn.execute("UPDATE team_members SET locked = 1, show_public = 1 WHERE full_name = ?", (REQUIRED_MEMBER,))
+            # v5.31: "line" = the row of the card inside its section. Older databases get the rows of the presentation by the name
+            # of the person (only while the card still stands in the section of the presentation); the rest inherit the row before them.
+            if "line" not in cols:
+                conn.execute("ALTER TABLE team_members ADD COLUMN line INTEGER NOT NULL DEFAULT 0")
+                self._lines_from_seed(conn)
             # v5.23: every phone number starts with "+" (older databases are brought to it once; the editor does it on save)
             for r in conn.execute("SELECT id, phone FROM team_members").fetchall():
                 fixed = normalize_phones(r["phone"])
                 if fixed != r["phone"]:
                     conn.execute("UPDATE team_members SET phone = ? WHERE id = ?", (fixed, r["id"]))
+
+    @staticmethod
+    def _lines_from_seed(conn) -> None:
+        try:
+            data = json.loads((SEED_DIR / "team_seed.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        sec_name = {s["key"]: s["name"] for s in data.get("sections", [])}
+        want = {}
+        for p in data.get("people", []):
+            if p.get("line"):
+                want.setdefault(_name_key(p["name"]), []).append((sec_name.get(p.get("section"), ""), int(p["line"])))
+        sections = {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM team_sections")}
+        for r in conn.execute("SELECT id, full_name, section_id FROM team_members").fetchall():
+            for sname, line in want.get(_name_key(r["full_name"]), []):
+                if sections.get(r["section_id"]) == sname:
+                    conn.execute("UPDATE team_members SET line = ? WHERE id = ?", (line, r["id"]))
+                    break
 
     # ------------------------------------------------------------------ sections
     @staticmethod
@@ -261,10 +307,10 @@ class TeamStore:
             id=r["id"], full_name=r["full_name"], note=r["note"], job_title=r["job_title"], description=r["description"],
             email=r["email"], phone=r["phone"], messenger=r["messenger"], city=r["city"], section_id=r["section_id"],
             sort_order=r["sort_order"], show_public=bool(r["show_public"]), employee_id=r["employee_id"],
-            photo_ver=r["photo_ver"], has_photo=bool(r["photo_mime"]), locked=bool(r["locked"]),
+            photo_ver=r["photo_ver"], has_photo=bool(r["photo_mime"]), locked=bool(r["locked"]), line=r["line"],
         )
 
-    _COLS = "id, full_name, note, job_title, description, email, phone, messenger, city, section_id, sort_order, show_public, employee_id, photo_ver, photo_mime, locked"
+    _COLS = "id, full_name, note, job_title, description, email, phone, messenger, city, section_id, sort_order, show_public, employee_id, photo_ver, photo_mime, locked, line"
 
     def list_members(self) -> list[Member]:
         with self._connect() as conn:
@@ -304,11 +350,17 @@ class TeamStore:
             raise TeamError("section-missing")
         with self._connect() as conn:
             top = conn.execute("SELECT COALESCE(MAX(sort_order), 0) FROM team_members").fetchone()[0]
+            line = fields.get("line") or 0
+            if line <= 0:                                  # no number given: the last row of the section (the first one in an empty section)
+                everyone = self.list_members()
+                eff = effective_lines(everyone)
+                rows = [eff[m.id] for m in everyone if m.section_id == section_id]
+                line = max(rows) if rows else DEFAULT_LINE
             cur = conn.execute(
                 "INSERT INTO team_members (full_name, note, job_title, description, email, phone, messenger, city, section_id, sort_order,"
-                " show_public, employee_id, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " show_public, employee_id, updated_by, updated_at, line) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (fields["full_name"], fields["note"], fields["job_title"], fields["description"], fields["email"], fields["phone"],
-                 fields["messenger"], fields["city"], section_id, top + 10, int(show_public), employee_id, user, _now()),
+                 fields["messenger"], fields["city"], section_id, top + 10, int(show_public), employee_id, user, _now(), line),
             )
             return cur.lastrowid
 
@@ -319,9 +371,10 @@ class TeamStore:
         with self._connect() as conn:
             conn.execute(
                 "UPDATE team_members SET full_name = ?, note = ?, job_title = ?, description = ?, email = ?, phone = ?, messenger = ?, city = ?,"
-                " section_id = ?, sort_order = ?, show_public = ?, employee_id = ?, updated_by = ?, updated_at = ? WHERE id = ?",
+                " section_id = ?, sort_order = ?, show_public = ?, employee_id = ?, updated_by = ?, updated_at = ?, line = ? WHERE id = ?",
                 (fields["full_name"], fields["note"], fields["job_title"], fields["description"], fields["email"], fields["phone"],
-                 fields["messenger"], fields["city"], section_id, sort_order, int(show_public), employee_id, user, _now(), member_id),
+                 fields["messenger"], fields["city"], section_id, sort_order, int(show_public), employee_id, user, _now(),
+                 max(0, int(fields.get("line") or 0)), member_id),
             )
 
     def set_locked(self, member_id: int, locked: bool) -> None:
@@ -339,23 +392,60 @@ class TeamStore:
         with self._connect() as conn:
             conn.execute("UPDATE team_members SET employee_id = ? WHERE id = ?", (employee_id, member_id))
 
+    def _fix_lines(self, conn, section_id) -> None:
+        """Write the effective row into every card of the section (so that moving never changes what a card without a number inherits)."""
+        eff = effective_lines([m for m in self.list_members()])
+        for m in self.list_members():
+            if m.section_id == section_id and m.line != eff[m.id]:
+                conn.execute("UPDATE team_members SET line = ? WHERE id = ?", (eff[m.id], m.id))
+
     def move_member(self, member_id: int, direction: int) -> bool:
-        """Swap the place with the neighbour of the same section (direction -1 = up / earlier, +1 = down)."""
+        """Swap the place with the neighbour of the same ROW (direction -1 = left / earlier, +1 = right / later)."""
         with self._connect() as conn:
             row = conn.execute("SELECT id, section_id FROM team_members WHERE id = ?", (member_id,)).fetchone()
             if row is None:
                 return False
+            self._fix_lines(conn, row["section_id"])
+            line = conn.execute("SELECT line FROM team_members WHERE id = ?", (member_id,)).fetchone()["line"]
             peers = [r["id"] for r in conn.execute(
-                "SELECT id FROM team_members WHERE section_id IS ? ORDER BY sort_order, id", (row["section_id"],))]
+                "SELECT id FROM team_members WHERE section_id IS ? AND line = ? ORDER BY sort_order, id", (row["section_id"], line))]
             i = peers.index(member_id)
             j = i + direction
             if j < 0 or j >= len(peers):
                 return False
             peers[i], peers[j] = peers[j], peers[i]
-            # renumber the whole section: equal sort_orders (a hand-typed order) must not break the swap
-            base = conn.execute("SELECT MIN(sort_order) FROM team_members WHERE section_id IS ?", (row["section_id"],)).fetchone()[0] or 0
+            # renumber the row: equal sort_orders (a hand-typed order) must not break the swap
+            base = conn.execute("SELECT MIN(sort_order) FROM team_members WHERE section_id IS ? AND line = ?", (row["section_id"], line)).fetchone()[0] or 0
             for n, pid in enumerate(peers):
                 conn.execute("UPDATE team_members SET sort_order = ? WHERE id = ?", (base + n * 10, pid))
+        return True
+
+    def move_line(self, member_id: int, direction: int) -> bool:
+        """Move the card to the row above (-1) or below (+1): it joins the neighbouring row (at its end / start); below the last row,
+        or above the first one, it starts a row of its own (not when it is alone there already)."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT id, section_id FROM team_members WHERE id = ?", (member_id,)).fetchone()
+            if row is None:
+                return False
+            sid = row["section_id"]
+            self._fix_lines(conn, sid)
+            cur = conn.execute("SELECT line FROM team_members WHERE id = ?", (member_id,)).fetchone()["line"]
+            lines = [r[0] for r in conn.execute("SELECT DISTINCT line FROM team_members WHERE section_id IS ? ORDER BY line", (sid,))]
+            alone = conn.execute("SELECT COUNT(*) FROM team_members WHERE section_id IS ? AND line = ?", (sid, cur)).fetchone()[0] == 1
+            idx = lines.index(cur)
+            j = idx + direction
+            if 0 <= j < len(lines):
+                target = lines[j]
+                agg = "MAX(sort_order) + 10" if direction < 0 else "MIN(sort_order) - 10"
+                order = conn.execute(f"SELECT {agg} FROM team_members WHERE section_id IS ? AND line = ?", (sid, target)).fetchone()[0]
+            else:
+                if alone:
+                    return False
+                target = lines[-1] + 10 if direction > 0 else max(1, lines[0] // 2)
+                if target == cur or target in lines:
+                    return False
+                order = conn.execute("SELECT sort_order FROM team_members WHERE id = ?", (member_id,)).fetchone()[0]
+            conn.execute("UPDATE team_members SET line = ?, sort_order = ? WHERE id = ?", (target, order, member_id))
         return True
 
     # ------------------------------------------------------------------ photos
@@ -395,10 +485,10 @@ class TeamStore:
             with self._connect() as conn:
                 conn.execute(
                     "INSERT INTO team_members (full_name, note, job_title, description, email, phone, messenger, city, section_id, sort_order,"
-                    " show_public, photo, photo_mime, photo_ver, updated_by, updated_at, locked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 1, ?, ?, ?)",
+                    " show_public, photo, photo_mime, photo_ver, updated_by, updated_at, locked, line) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 1, ?, ?, ?, ?)",
                     (fields["full_name"], fields["note"], fields["job_title"], fields["description"], fields["email"], fields["phone"],
                      fields["messenger"], fields["city"], ids.get(p["section"]), p["sort"], blob, "image/webp" if blob else "", user, _now(),
-                     int(bool(p.get("locked")))),
+                     int(bool(p.get("locked"))), int(p.get("line") or 0)),
                 )
             n += 1
         return n
@@ -432,28 +522,42 @@ def build_view(team: TeamStore, employees_by_id: dict, *, public: bool) -> list[
     sections do not appear. A person who is merely hidden / deleted in the employee list is NOT a reason to hide the card:
     the checkbox of the card decides."""
     members = team.list_members()
+    eff = effective_lines(members)                  # the rows are worked out for ALL cards, before the hidden ones are left out
     by_section: dict = {}
     for m in members:
         emp = employees_by_id.get(m.employee_id) if m.employee_id else None
         gone = bool(m.employee_id) and (emp is None or not emp.active)        # only a hint in the editor
         private = emp is not None and emp.hr_only and not m.locked                           # "only for HR" people are never published
         city = emp.office if emp is not None else m.city
-        item = {"m": m, "city": city, "emp": emp, "gone": gone, "private": private}
+        item = {"m": m, "city": city, "emp": emp, "gone": gone, "private": private, "line": eff.get(m.id, DEFAULT_LINE)}
         if public and not (m.locked or (m.show_public and not private)):
             continue
         by_section.setdefault(m.section_id, []).append(item)
+    def ordered(items: list) -> list:
+        return sorted(items, key=lambda it: (it["line"], it["m"].sort_order, it["m"].id))
+
+    def part(section, items) -> dict:
+        items = ordered(items)
+        lines: list = []
+        for it in items:                              # the rows: the same number = the same row (centred on the page)
+            if lines and lines[-1][0]["line"] == it["line"]:
+                lines[-1].append(it)
+            else:
+                lines.append([it])
+        return {"section": section, "members": items, "lines": lines}
+
     tree = []
     known = set()
     for top, kids in team.section_tree():
         known.add(top.id)
-        block = {"section": top, "members": by_section.get(top.id, []), "children": []}
+        block = {**part(top, by_section.get(top.id, [])), "children": []}
         for kid in kids:
             known.add(kid.id)
-            block["children"].append({"section": kid, "members": by_section.get(kid.id, [])})
+            block["children"].append(part(kid, by_section.get(kid.id, [])))
         tree.append(block)
     loose = [it for sid, items in by_section.items() if sid not in known for it in items]   # no / unknown section
     if loose:
-        tree.append({"section": Section(0, "", None, 0), "members": loose, "children": []})
+        tree.append({**part(Section(0, "", None, 0), loose), "children": []})
     if public:
         tree = [b for b in tree if b["members"] or any(c["members"] for c in b["children"])]
         for b in tree:
@@ -569,6 +673,7 @@ def register_team_routes(app, *, settings, repository, store, team: TeamStore, l
     def _form_context(member: Optional[Member], section_id: Optional[int]):
         return dict(
             member=member, sections=team.section_tree(), employees=employees(), cities=cities(),
+            line=(effective_lines(team.list_members()).get(member.id) if member else None),
             section_id=(member.section_id if member else section_id), taken={m.employee_id: m.full_name for m in team.list_members()
                                                                             if m.employee_id and (member is None or m.id != member.id)},
         )
@@ -584,6 +689,7 @@ def register_team_routes(app, *, settings, repository, store, team: TeamStore, l
         employee_id = _int(request.form.get("employee_id"))
         if employee_id is not None and employee_id not in emp_map():
             employee_id = None
+        fields["line"] = max(0, _int(request.form.get("line")) or 0)
         return fields, section_id, employee_id, request.form.get("show_public") == "1"
 
     def _read_photo(member_id: int) -> None:
@@ -664,8 +770,12 @@ def register_team_routes(app, *, settings, repository, store, team: TeamStore, l
     @team_required
     def team_member_move(member_id: int):
         _require(member_id)
-        team.move_member(member_id, -1 if request.form.get("dir") == "up" else 1)
-        store.audit(user(), "team-move", f"#{member_id}")
+        d = request.form.get("dir") or ""
+        if d in ("line-up", "line-down"):
+            team.move_line(member_id, -1 if d == "line-up" else 1)
+        else:
+            team.move_member(member_id, -1 if d == "up" else 1)
+        store.audit(user(), "team-move", f"#{member_id} {d}")
         return redirect(url_for("team_page") + f"#m{member_id}")
 
     @app.get("/team/<int:member_id>/photo")

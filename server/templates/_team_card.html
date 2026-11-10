@@ -1,5 +1,5 @@
 {# One card of "Наша команда". edit=True: the editor (tools, badges, hidden cards); otherwise the published page. #}
-{% macro card(it, edit=False, first=False, last=False) -%}
+{% macro card(it, edit=False, first=False, last=False, top_alone=False, bottom_alone=False) -%}
 {% set m = it.m %}
 <article class="tc{{ ' tc-edit' if edit else '' }}{{ ' tc-off' if edit and (not m.show_public or it.private) else '' }}" id="m{{ m.id }}" tabindex="0"
          data-search="{{ (m.full_name ~ ' ' ~ m.note ~ ' ' ~ m.job_title ~ ' ' ~ m.description ~ ' ' ~ m.email ~ ' ' ~ it.city)|lower }}">
@@ -34,8 +34,10 @@
         <a href="{{ url_for('team_member_edit', member_id=m.id) }}" class="tc-edit-link">{{ _('Изменить') }}</a>
         <form method="post" action="{{ url_for('team_member_move', member_id=m.id) }}" class="inline-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" name="dir" value="up" class="link-button" title="{{ _('Сдвинуть раньше') }}" aria-label="{{ _('Сдвинуть раньше') }}" {{ 'disabled' if first else '' }}>◀</button>
-            <button type="submit" name="dir" value="down" class="link-button" title="{{ _('Сдвинуть позже') }}" aria-label="{{ _('Сдвинуть позже') }}" {{ 'disabled' if last else '' }}>▶</button>
+            <button type="submit" name="dir" value="up" class="link-button" title="{{ _('Сдвинуть влево в ряду') }}" aria-label="{{ _('Сдвинуть влево в ряду') }}" {{ 'disabled' if first else '' }}>◀</button>
+            <button type="submit" name="dir" value="down" class="link-button" title="{{ _('Сдвинуть вправо в ряду') }}" aria-label="{{ _('Сдвинуть вправо в ряду') }}" {{ 'disabled' if last else '' }}>▶</button>
+            <button type="submit" name="dir" value="line-up" class="link-button" title="{{ _('В ряд выше') }}" aria-label="{{ _('В ряд выше') }}" {{ 'disabled' if top_alone else '' }}>▲</button>
+            <button type="submit" name="dir" value="line-down" class="link-button" title="{{ _('В ряд ниже') }}" aria-label="{{ _('В ряд ниже') }}" {{ 'disabled' if bottom_alone else '' }}>▼</button>
         </form>
         {% if m.locked %}<span class="tc-badge tc-badge-ok" title="{{ _('Это обязательная карточка: её нельзя удалить и скрыть с опубликованной страницы.') }}">{{ _('обязательная') }}</span>{% endif %}
         {% if not m.show_public and not m.locked %}<span class="tc-badge">{{ _('не на публичной странице') }}</span>{% endif %}
@@ -47,8 +49,12 @@
 </article>
 {%- endmacro %}
 
-{% macro grid(items, edit=False) -%}
-<div class="tc-grid">
-    {% for it in items %}{{ card(it, edit, loop.first, loop.last) }}{% endfor %}
+{% macro lines(rows, edit=False) -%}
+<div class="tc-lines">
+    {% for row in rows %}{% set rl = loop %}
+    <div class="tc-line">
+        {% for it in row %}{{ card(it, edit, loop.first, loop.last, rl.first and row|length == 1, rl.last and row|length == 1) }}{% endfor %}
+    </div>
+    {% endfor %}
 </div>
 {%- endmacro %}

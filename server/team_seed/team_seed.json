@@ -68,7 +68,8 @@
    "city": "Дубай",
    "photo": "001.webp",
    "sort": 10,
-   "locked": true
+   "locked": true,
+   "line": 10
   },
   {
    "name": "Екатерина Макарова",
@@ -81,7 +82,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "002.webp",
-   "sort": 20
+   "sort": 20,
+   "line": 10
   },
   {
    "name": "Евгений Королев",
@@ -94,7 +96,8 @@
    "messenger": "",
    "city": "Дубай",
    "photo": "003.webp",
-   "sort": 30
+   "sort": 30,
+   "line": 10
   },
   {
    "name": "Алексей Мареев",
@@ -107,7 +110,8 @@
    "messenger": "",
    "city": "Дубай",
    "photo": "004.webp",
-   "sort": 40
+   "sort": 40,
+   "line": 20
   },
   {
    "name": "Иван Сезин",
@@ -120,7 +124,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "005.webp",
-   "sort": 50
+   "sort": 50,
+   "line": 20
   },
   {
    "name": "Алексей Ядыкин",
@@ -133,7 +138,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "006.webp",
-   "sort": 60
+   "sort": 60,
+   "line": 20
   },
   {
    "name": "Анастасия Розеева",
@@ -146,7 +152,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "007.webp",
-   "sort": 70
+   "sort": 70,
+   "line": 20
   },
   {
    "name": "Игорь Аракелов",
@@ -159,7 +166,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "008.webp",
-   "sort": 80
+   "sort": 80,
+   "line": 20
   },
   {
    "name": "Андрей Чернов",
@@ -172,7 +180,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "009.webp",
-   "sort": 90
+   "sort": 90,
+   "line": 20
   },
   {
    "name": "Азамат Абдульменов",
@@ -185,7 +194,8 @@
    "messenger": "",
    "city": "Дубай",
    "photo": "010.webp",
-   "sort": 100
+   "sort": 100,
+   "line": 30
   },
   {
    "name": "Кирилл Скопчевский",
@@ -198,7 +208,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "011.webp",
-   "sort": 110
+   "sort": 110,
+   "line": 30
   },
   {
    "name": "Владислав Доровских",
@@ -211,7 +222,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "012.webp",
-   "sort": 120
+   "sort": 120,
+   "line": 30
   },
   {
    "name": "Никита Айрапетов",
@@ -224,7 +236,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "013.webp",
-   "sort": 130
+   "sort": 130,
+   "line": 30
   },
   {
    "name": "Никита Клепалов",
@@ -237,7 +250,8 @@
    "messenger": "",
    "city": "Дубай",
    "photo": "014.webp",
-   "sort": 140
+   "sort": 140,
+   "line": 40
   },
   {
    "name": "Евгений Климов",
@@ -250,7 +264,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "015.webp",
-   "sort": 150
+   "sort": 150,
+   "line": 40
   },
   {
    "name": "Леонид Прохоров",
@@ -263,7 +278,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "016.webp",
-   "sort": 160
+   "sort": 160,
+   "line": 40
   },
   {
    "name": "Светлана Пермякова",
@@ -276,7 +292,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "017.webp",
-   "sort": 170
+   "sort": 170,
+   "line": 40
   },
   {
    "name": "Николай Гостев",
@@ -289,7 +306,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "018.webp",
-   "sort": 180
+   "sort": 180,
+   "line": 40
   },
   {
    "name": "Елена Сотникова",
@@ -302,7 +320,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "019.webp",
-   "sort": 190
+   "sort": 190,
+   "line": 40
   },
   {
    "name": "Григор Восканян",
@@ -315,7 +334,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "020.webp",
-   "sort": 200
+   "sort": 200,
+   "line": 50
   },
   {
    "name": "Дана Партоу",
@@ -328,7 +348,8 @@
    "messenger": "",
    "city": "Дубай",
    "photo": "021.webp",
-   "sort": 210
+   "sort": 210,
+   "line": 50
   },
   {
    "name": "Анжелика Калашьян",
@@ -341,7 +362,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "022.webp",
-   "sort": 220
+   "sort": 220,
+   "line": 50
   },
   {
    "name": "Константин Караулов",
@@ -354,7 +376,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "023.webp",
-   "sort": 230
+   "sort": 230,
+   "line": 50
   },
   {
    "name": "Анна Ющенко",
@@ -367,7 +390,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "024.webp",
-   "sort": 240
+   "sort": 240,
+   "line": 50
   },
   {
    "name": "Дмитрий Арнаутов",
@@ -380,7 +404,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "025.webp",
-   "sort": 250
+   "sort": 250,
+   "line": 50
   },
   {
    "name": "Александра Гребнева",
@@ -393,7 +418,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "026.webp",
-   "sort": 260
+   "sort": 260,
+   "line": 60
   },
   {
    "name": "Георгий Ципиани",
@@ -406,7 +432,8 @@
    "messenger": "",
    "city": "Дубай",
    "photo": "027.webp",
-   "sort": 270
+   "sort": 270,
+   "line": 60
   },
   {
    "name": "Мария Майорова",
@@ -419,7 +446,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "028.webp",
-   "sort": 280
+   "sort": 280,
+   "line": 60
   },
   {
    "name": "Динислам Галиев",
@@ -432,7 +460,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "029.webp",
-   "sort": 290
+   "sort": 290,
+   "line": 60
   },
   {
    "name": "Диана Постаногова",
@@ -445,7 +474,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "030.webp",
-   "sort": 300
+   "sort": 300,
+   "line": 60
   },
   {
    "name": "Алиса Гильванова",
@@ -458,7 +488,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "031.webp",
-   "sort": 310
+   "sort": 310,
+   "line": 70
   },
   {
    "name": "Юлия Казаник",
@@ -471,7 +502,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "032.webp",
-   "sort": 320
+   "sort": 320,
+   "line": 70
   },
   {
    "name": "Екатерина Синчило",
@@ -484,7 +516,8 @@
    "messenger": "",
    "city": "Гонконг",
    "photo": "033.webp",
-   "sort": 330
+   "sort": 330,
+   "line": 70
   },
   {
    "name": "Саида Хагасова",
@@ -497,7 +530,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "034.webp",
-   "sort": 340
+   "sort": 340,
+   "line": 70
   },
   {
    "name": "Дарья Кульшенко",
@@ -510,7 +544,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "035.webp",
-   "sort": 350
+   "sort": 350,
+   "line": 80
   },
   {
    "name": "Мария Андреева",
@@ -523,7 +558,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "036.webp",
-   "sort": 360
+   "sort": 360,
+   "line": 80
   },
   {
    "name": "Александр Луференко",
@@ -536,7 +572,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "037.webp",
-   "sort": 370
+   "sort": 370,
+   "line": 80
   },
   {
    "name": "Марат Харатоков",
@@ -549,7 +586,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "038.webp",
-   "sort": 380
+   "sort": 380,
+   "line": 80
   },
   {
    "name": "Вадим Абсалямов",
@@ -562,7 +600,8 @@
    "messenger": "",
    "city": "Дубай",
    "photo": "039.webp",
-   "sort": 390
+   "sort": 390,
+   "line": 10
   },
   {
    "name": "Дмитрий Зюзин",
@@ -575,7 +614,8 @@
    "messenger": "",
    "city": "Дубай",
    "photo": "040.webp",
-   "sort": 400
+   "sort": 400,
+   "line": 10
   },
   {
    "name": "Эвелина Кайль",
@@ -588,7 +628,8 @@
    "messenger": "",
    "city": "Гонконг",
    "photo": "041.webp",
-   "sort": 410
+   "sort": 410,
+   "line": 10
   },
   {
    "name": "София Заранкина",
@@ -601,7 +642,8 @@
    "messenger": "",
    "city": "Дубай",
    "photo": "042.webp",
-   "sort": 420
+   "sort": 420,
+   "line": 20
   },
   {
    "name": "Мария Зюзина",
@@ -614,7 +656,8 @@
    "messenger": "",
    "city": "Дубай",
    "photo": "043.webp",
-   "sort": 430
+   "sort": 430,
+   "line": 20
   },
   {
    "name": "Дарья Конякина",
@@ -627,7 +670,8 @@
    "messenger": "",
    "city": "Дубай",
    "photo": "044.webp",
-   "sort": 440
+   "sort": 440,
+   "line": 20
   },
   {
    "name": "Дарья Гришунина",
@@ -640,7 +684,8 @@
    "messenger": "",
    "city": "Дубай",
    "photo": "045.webp",
-   "sort": 450
+   "sort": 450,
+   "line": 20
   },
   {
    "name": "Роман Петров",
@@ -653,7 +698,8 @@
    "messenger": "",
    "city": "Дубай",
    "photo": "046.webp",
-   "sort": 460
+   "sort": 460,
+   "line": 20
   },
   {
    "name": "Виктория Пахотина",
@@ -666,7 +712,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "047.webp",
-   "sort": 470
+   "sort": 470,
+   "line": 10
   },
   {
    "name": "Екатерина Бычкова",
@@ -679,7 +726,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "048.webp",
-   "sort": 480
+   "sort": 480,
+   "line": 10
   },
   {
    "name": "Юлия Сельченкова",
@@ -692,7 +740,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "049.webp",
-   "sort": 490
+   "sort": 490,
+   "line": 10
   },
   {
    "name": "Анна Храброва",
@@ -705,7 +754,8 @@
    "messenger": "",
    "city": "Дубай",
    "photo": "050.webp",
-   "sort": 500
+   "sort": 500,
+   "line": 10
   },
   {
    "name": "Алла Буриго",
@@ -718,7 +768,8 @@
    "messenger": "",
    "city": "Гонконг",
    "photo": "051.webp",
-   "sort": 510
+   "sort": 510,
+   "line": 10
   },
   {
    "name": "Кира Миллер",
@@ -731,7 +782,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "052.webp",
-   "sort": 520
+   "sort": 520,
+   "line": 20
   },
   {
    "name": "Елизавета Федорова",
@@ -744,7 +796,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "053.webp",
-   "sort": 530
+   "sort": 530,
+   "line": 20
   },
   {
    "name": "Татьяна Хазова",
@@ -757,7 +810,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "054.webp",
-   "sort": 540
+   "sort": 540,
+   "line": 20
   },
   {
    "name": "Дарья Черемисина",
@@ -770,7 +824,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "055.webp",
-   "sort": 550
+   "sort": 550,
+   "line": 20
   },
   {
    "name": "Регина Романова",
@@ -783,7 +838,8 @@
    "messenger": "",
    "city": "Дубай",
    "photo": "056.webp",
-   "sort": 560
+   "sort": 560,
+   "line": 20
   },
   {
    "name": "Равиль Аллямов",
@@ -796,7 +852,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "057.webp",
-   "sort": 570
+   "sort": 570,
+   "line": 30
   },
   {
    "name": "Ильдар Билялов",
@@ -809,7 +866,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "058.webp",
-   "sort": 580
+   "sort": 580,
+   "line": 30
   },
   {
    "name": "Аля Чернова",
@@ -822,7 +880,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "059.webp",
-   "sort": 590
+   "sort": 590,
+   "line": 30
   },
   {
    "name": "Марина Адлер",
@@ -835,7 +894,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "060.webp",
-   "sort": 600
+   "sort": 600,
+   "line": 10
   },
   {
    "name": "Светлана Соколова",
@@ -848,7 +908,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "061.webp",
-   "sort": 610
+   "sort": 610,
+   "line": 10
   },
   {
    "name": "Маргарита Нестерова",
@@ -861,7 +922,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "062.webp",
-   "sort": 620
+   "sort": 620,
+   "line": 20
   },
   {
    "name": "Евгений Курдюков",
@@ -874,7 +936,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "063.webp",
-   "sort": 630
+   "sort": 630,
+   "line": 10
   },
   {
    "name": "Камран Каримов",
@@ -887,7 +950,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "064.webp",
-   "sort": 640
+   "sort": 640,
+   "line": 10
   },
   {
    "name": "Павел Кузьмин",
@@ -900,7 +964,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "065.webp",
-   "sort": 650
+   "sort": 650,
+   "line": 20
   },
   {
    "name": "Мария Пономаренко",
@@ -913,7 +978,8 @@
    "messenger": "@marypo19",
    "city": "Москва",
    "photo": "066.webp",
-   "sort": 660
+   "sort": 660,
+   "line": 10
   },
   {
    "name": "Дарья Данилкина",
@@ -926,7 +992,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "067.webp",
-   "sort": 670
+   "sort": 670,
+   "line": 10
   },
   {
    "name": "Инара Денисенко",
@@ -939,7 +1006,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "068.webp",
-   "sort": 680
+   "sort": 680,
+   "line": 10
   },
   {
    "name": "Екатерина Рыбина",
@@ -952,7 +1020,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "069.webp",
-   "sort": 690
+   "sort": 690,
+   "line": 10
   },
   {
    "name": "Олеся Саяпова",
@@ -965,7 +1034,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "070.webp",
-   "sort": 700
+   "sort": 700,
+   "line": 20
   },
   {
    "name": "Светлана Молодцова",
@@ -978,7 +1048,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "071.webp",
-   "sort": 710
+   "sort": 710,
+   "line": 20
   },
   {
    "name": "Оксана Иванова",
@@ -991,7 +1062,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "072.webp",
-   "sort": 720
+   "sort": 720,
+   "line": 30
   },
   {
    "name": "Мария Леонова",
@@ -1004,7 +1076,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "073.webp",
-   "sort": 730
+   "sort": 730,
+   "line": 30
   },
   {
    "name": "Екатерина Подлесная",
@@ -1017,7 +1090,8 @@
    "messenger": "",
    "city": "Дубай",
    "photo": "074.webp",
-   "sort": 740
+   "sort": 740,
+   "line": 40
   },
   {
    "name": "Эльза Хабибуллина",
@@ -1030,7 +1104,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "075.webp",
-   "sort": 750
+   "sort": 750,
+   "line": 40
   },
   {
    "name": "Ксения Киреева",
@@ -1043,7 +1118,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "076.webp",
-   "sort": 760
+   "sort": 760,
+   "line": 10
   },
   {
    "name": "Екатерина Сотскова",
@@ -1056,7 +1132,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "077.webp",
-   "sort": 770
+   "sort": 770,
+   "line": 10
   },
   {
    "name": "Анастасия Аревян",
@@ -1069,7 +1146,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "078.webp",
-   "sort": 780
+   "sort": 780,
+   "line": 20
   },
   {
    "name": "Светлана Салихова",
@@ -1082,7 +1160,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "079.webp",
-   "sort": 790
+   "sort": 790,
+   "line": 20
   },
   {
    "name": "Валерия Нуждаева",
@@ -1095,7 +1174,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "080.webp",
-   "sort": 800
+   "sort": 800,
+   "line": 30
   },
   {
    "name": "Екатерина Ракицкая",
@@ -1108,7 +1188,8 @@
    "messenger": "",
    "city": "Москва",
    "photo": "081.webp",
-   "sort": 810
+   "sort": 810,
+   "line": 30
   }
  ]
 }

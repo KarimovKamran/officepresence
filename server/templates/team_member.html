@@ -32,7 +32,10 @@
             {% endfor %}
         </select>
     </label>
-    {% if member %}<label>{{ _('Порядок в разделе (меньше — раньше)') }} <input type="number" name="sort_order" value="{{ member.sort_order }}"></label>{% endif %}
+    <label>{{ _('Ряд в разделе (карточки с одним номером стоят в одном ряду по центру; меньше — выше; чтобы вставить новый ряд между 20 и 30, укажите 25; пусто — последний ряд)') }}
+        <input type="number" name="line" min="0" max="9999" value="{{ line if member else '' }}">
+    </label>
+    {% if member %}<label>{{ _('Порядок в ряду (меньше — левее)') }} <input type="number" name="sort_order" value="{{ member.sort_order }}"></label>{% endif %}
     <label>{{ _('Сотрудник из списка «Сотрудники» (по нему берётся офис; видимость на опубликованной странице определяет только галочка ниже)') }}
         <select name="employee_id">
             <option value="">{{ _('— не привязан —') }}</option>

@@ -514,7 +514,10 @@ textarea { padding: 10px 12px; border: 1px solid var(--line); border-radius: 0; 
 .ts-sub { margin-top: 38px; }
 .ts-add { font: 400 13px var(--sans); letter-spacing: 0; margin-left: 14px; }
 
-.tc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 26px 20px; }
+/* v5.31: ряды (линии) как в презентации: один ряд = одна «градация», карточки по центру; до 6 в ряду на широком экране */
+.tc-lines { display: flex; flex-direction: column; gap: 30px; }
+.tc-line { display: flex; flex-wrap: wrap; justify-content: center; gap: 26px 20px; }
+.tc-line .tc { flex: 0 0 clamp(200px, calc((100% - 100px) / 6), 250px); }
 .tc { position: relative; background: var(--bg); border-top: 1px solid var(--line-solid); padding: 12px 10px 12px; min-width: 0; outline: none;
     transition: transform .2s ease, box-shadow .2s ease; transform-origin: 50% 35%; }
 .tc[hidden], .ts-sub[hidden] { display: none; }
@@ -551,7 +554,7 @@ textarea { padding: 10px 12px; border: 1px solid var(--line); border-radius: 0; 
 }
 .tc-qr-img { width: 132px; height: 132px; background: #fff; display: block; }
 .tc-qr-cap { font-size: 10px; line-height: 13px; color: var(--ink-dim); white-space: nowrap; }
-@media (max-width: 699px) { .tc-grid { grid-template-columns: 1fr; } .tc:not(.tc-edit):focus, .tc:not(.tc-edit).tc-open { box-shadow: 0 6px 22px rgba(0, 0, 0, .18); } }
+@media (max-width: 699px) { .tc-line .tc { flex: 1 1 100%; } .tc:not(.tc-edit):focus, .tc:not(.tc-edit).tc-open { box-shadow: 0 6px 22px rgba(0, 0, 0, .18); } }
 
 /* редактор */
 .tc-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 12.5px; }

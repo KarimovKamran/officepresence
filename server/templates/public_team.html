@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_team_card.html" import grid with context %}
+{% from "_team_card.html" import lines with context %}
 {% block title %}{{ _('Наша команда') }} — OfficePresence{% endblock %}
 {% block head %}<meta name="robots" content="noindex, nofollow">{% endblock %}
 {% block container_class %}wide{% endblock %}
@@ -33,11 +33,11 @@
 {% for block in tree %}
 <section class="ts">
     {% if block.section.name %}<h2 class="ts-h">{{ block.section.name }}</h2>{% endif %}
-    {% if block.members %}{{ grid(block.members) }}{% endif %}
+    {% if block.members %}{{ lines(block.lines) }}{% endif %}
     {% for child in block.children %}
     <section class="ts-sub">
         <h3 class="ts-h2">{{ child.section.name }}</h3>
-        {{ grid(child.members) }}
+        {{ lines(child.lines) }}
     </section>
     {% endfor %}
 </section>
