@@ -8,7 +8,7 @@
 </div>
 
 <div class="team-sec-list">
-    {% for sec, level, is_first, is_last in rows %}
+    {% for sec, level, can_up, can_down in rows %}
     <div class="team-sec-item">
             <form method="post" action="{{ url_for('team_sections_save') }}" class="inline-form team-sec-row">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -20,8 +20,8 @@
                 </select>
                 <input type="number" name="sort_order" value="{{ sec.sort_order }}" aria-label="{{ _('Порядок') }}" class="team-sec-order">
                 <span class="muted small" title="{{ _('Людей') }}">{{ counts.get(sec.id, 0) }} {{ _('чел.') }}</span>
-                <button type="submit" name="action" value="up" class="link-button" title="{{ _('Выше') }}" aria-label="{{ _('Выше') }}" {{ 'disabled' if is_first else '' }} formnovalidate>▲</button>
-                <button type="submit" name="action" value="down" class="link-button" title="{{ _('Ниже') }}" aria-label="{{ _('Ниже') }}" {{ 'disabled' if is_last else '' }} formnovalidate>▼</button>
+                <button type="submit" name="action" value="up" class="link-button" title="{{ _('Выше') }}" aria-label="{{ _('Выше') }}" {{ '' if can_up else 'disabled' }} formnovalidate>▲</button>
+                <button type="submit" name="action" value="down" class="link-button" title="{{ _('Ниже') }}" aria-label="{{ _('Ниже') }}" {{ '' if can_down else 'disabled' }} formnovalidate>▼</button>
                 <button type="submit" name="action" value="save">{{ _('Сохранить') }}</button>
                 <button type="submit" name="action" value="delete" class="link-button" {{ 'disabled' if counts.get(sec.id, 0) or (level == 0 and sec.id in has_kids) else '' }}>{{ _('Удалить') }}</button>
             </form>

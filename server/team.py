@@ -292,26 +292,57 @@ class TeamStore:
         with self._connect() as conn:
             conn.execute("UPDATE team_sections SET name = ?, parent_id = ?, sort_order = ? WHERE id = ?", (name, parent_id, sort_order, section_id))
 
+    def move_flags(self) -> dict[int, tuple[bool, bool]]:
+        """{section id: (can go up, can go down)} for the arrows. A top-level section steps over the neighbouring top-level section
+        (with its sub-sections); a sub-section goes ONE line at a time and, at the edge of its section, crosses into the neighbouring one."""
+        tree = self.section_tree()
+        out: dict[int, tuple[bool, bool]] = {}
+        for ti, (top, kids) in enumerate(tree):
+            out[top.id] = (ti > 0, ti < len(tree) - 1)
+            for ki, kid in enumerate(kids):
+                out[kid.id] = (ki > 0 or ti > 0, ki < len(kids) - 1 or ti < len(tree) - 1)
+        return out
+
     def move_section(self, section_id: int, direction: int) -> bool:
-        """Swap the place with the neighbour of the same level (top-level sections among themselves, sub-sections inside their
-        section); direction -1 = up, +1 = down. The numbers are renumbered, so equal numbers (typed by hand) do not break the swap."""
-        sec = self.get_section(section_id)
-        if sec is None:
+        """Move by one line (-1 = up, +1 = down). A top-level section swaps with the neighbouring top-level one (together with its
+        sub-sections). A sub-section swaps with the neighbouring line of the list: inside its section, and at the edge it goes to the
+        end/beginning of the neighbouring section (so a lone sub-section like Sales is not stuck in its section). Then every section
+        gets a fresh number (10, 20, 30 ... in the order shown), so equal numbers typed by hand do not break the move."""
+        if direction not in (-1, 1) or self.get_section(section_id) is None:
             return False
-        sections = self.list_sections()
-        ids = {s.id for s in sections}
-        top = sec.parent_id is None or sec.parent_id not in ids               # a section whose parent is gone counts as a top-level one
-        peers = [s for s in sections if (s.parent_id is None or s.parent_id not in ids) == top and (top or s.parent_id == sec.parent_id)]
-        order = [s.id for s in peers]
-        i = order.index(section_id)
-        j = i + direction
-        if j < 0 or j >= len(order):
-            return False
-        order[i], order[j] = order[j], order[i]
-        base = min(s.sort_order for s in peers)
+        tree = [(top.id, [k.id for k in kids]) for top, kids in self.section_tree()]
+        parent_of = {k: t for t, kids in tree for k in kids}
+        if section_id in parent_of:
+            ti = next(n for n, (t, _) in enumerate(tree) if t == parent_of[section_id])
+            kids = tree[ti][1]
+            ki = kids.index(section_id)
+            kj = ki + direction
+            if 0 <= kj < len(kids):
+                kids[ki], kids[kj] = kids[kj], kids[ki]
+            else:
+                tj = ti + direction
+                if tj < 0 or tj >= len(tree):
+                    return False
+                kids.pop(ki)
+                if direction > 0:
+                    tree[tj][1].insert(0, section_id)
+                else:
+                    tree[tj][1].append(section_id)
+                parent_of[section_id] = tree[tj][0]
+        else:
+            ti = next((n for n, (t, _) in enumerate(tree) if t == section_id), None)
+            tj = None if ti is None else ti + direction
+            if tj is None or tj < 0 or tj >= len(tree):
+                return False
+            tree[ti], tree[tj] = tree[tj], tree[ti]
         with self._connect() as conn:
-            for n, sid in enumerate(order):
-                conn.execute("UPDATE team_sections SET sort_order = ? WHERE id = ?", (base + n * 10, sid))
+            n = 0
+            for top_id, kids in tree:
+                n += 10
+                conn.execute("UPDATE team_sections SET sort_order = ? WHERE id = ?", (n, top_id))
+                for kid in kids:
+                    n += 10
+                    conn.execute("UPDATE team_sections SET sort_order = ?, parent_id = ? WHERE id = ?", (n, top_id, kid))
         return True
 
     def delete_section(self, section_id: int) -> None:
@@ -668,7 +699,7 @@ def register_team_routes(app, *, settings, repository, store, team: TeamStore, l
     def team_page():
         tree = build_view(team, emp_map(), public=False)
         return render_template(
-            "team.html", tree=tree, total=team.count(), public_url=public_url(),
+            "team.html", tree=tree, move_flags=team.move_flags(), total=team.count(), public_url=public_url(),
             public_on=bool((getattr(settings, "public_team", None) or {"enabled": True}).get("enabled")),
         )
 
@@ -832,11 +863,12 @@ def register_team_routes(app, *, settings, repository, store, team: TeamStore, l
         for m in team.list_members():
             counts[m.section_id] = counts.get(m.section_id, 0) + 1
         tree = team.section_tree()
-        # (section, level, first among its neighbours, last among its neighbours): for the arrows ▲ ▼
+        # (section, level, can go up, can go down): for the arrows ▲ ▼
+        flags = team.move_flags()
         rows = []
-        for ti, (top, kids) in enumerate(tree):
-            rows.append((top, 0, ti == 0, ti == len(tree) - 1))
-            rows += [(kid, 1, ki == 0, ki == len(kids) - 1) for ki, kid in enumerate(kids)]
+        for top, kids in tree:
+            rows.append((top, 0, *flags[top.id]))
+            rows += [(kid, 1, *flags[kid.id]) for kid in kids]
         return render_template("team_sections.html", tree=tree, rows=rows, counts=counts, has_kids={top.id for top, kids in tree if kids})
 
     @app.post("/team/sections")
