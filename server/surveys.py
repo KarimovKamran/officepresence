@@ -362,7 +362,7 @@ def validate_answer(defn: dict, payload) -> tuple[dict | None, str, str]:
                     return None, bad, qid
                 answers[qid] = {k: v[k] for k in v}
         # the free text: an answer of a "text" question, or the follow-up of another one
-        t = _text(comments_in.get(qid), MAX_COMMENT)
+        t = _text(comments_in.get(qid), min(MAX_COMMENT, int(qu.get("maxlen") or MAX_COMMENT)))      # a short line (the name) has its own limit "maxlen"
         fu = qu.get("followup")
         if t and (kind == "text" or fu):
             if kind != "text" and fu.get("when") and answers.get(qid) not in fu["when"]:
