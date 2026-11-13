@@ -22,31 +22,53 @@ h1 { font:500 clamp(26px,5.5vw,36px)/1.2 Georgia,"Times New Roman",serif; margin
 .q.err { border-color:var(--bad); box-shadow:0 0 0 1px var(--bad); }
 .q h2 { font-size:17px; font-weight:600; margin:0 0 14px; }
 .q h2 span { color:var(--gold); font-weight:500; margin-right:6px; }
-.scale { display:grid; grid-template-columns:repeat(10,1fr); gap:6px; }
-.scale label { position:relative; }
+.scale { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; }
+.scale label { position:relative; display:block; }
 .scale input { position:absolute; opacity:0; inset:0; width:100%; height:100%; margin:0; cursor:pointer; }
-.scale span { display:flex; align-items:center; justify-content:center; height:46px; border:1px solid var(--line); background:var(--card2); font-weight:600; transition:background .12s,border-color .12s,color .12s; }
+.scale span { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; min-height:78px; padding:8px 6px; text-align:center; border:1px solid var(--line); background:var(--card2); transition:background .12s,border-color .12s,color .12s; }
+.scale b { font-size:20px; font-weight:600; line-height:1; }
+.scale small { font-size:12px; line-height:1.25; color:var(--muted); }
 .scale label:hover span { border-color:var(--gold); }
 .scale input:checked + span { background:var(--gold); border-color:var(--gold); color:var(--on-gold); }
+.scale input:checked + span small { color:var(--on-gold); }
 .scale input:focus-visible + span { outline:2px solid var(--gold2); outline-offset:2px; }
-.ends { display:flex; justify-content:space-between; gap:12px; font-size:12px; color:var(--muted); margin-top:8px; }
-.ends span:last-child { text-align:right; }
 .opts { display:grid; gap:8px; }
 .opt { position:relative; display:block; }
 .opt input { position:absolute; opacity:0; inset:0; width:100%; height:100%; margin:0; cursor:pointer; }
 .opt span { display:flex; align-items:center; min-height:46px; padding:10px 14px 10px 44px; border:1px solid var(--line); background:var(--card2); position:relative; transition:background .12s,border-color .12s,color .12s; }
 .opt span::before { content:""; position:absolute; left:14px; top:50%; width:16px; height:16px; margin-top:-8px; border:2px solid var(--muted); border-radius:50%; }
+.opt.cb span::before { border-radius:2px; }
 .opt:hover span { border-color:var(--gold); }
 .opt input:checked + span { border-color:var(--gold); background:#241f12; }
 .opt input:checked + span::before { border-color:var(--gold); background:radial-gradient(var(--gold) 0 45%, transparent 50%); }
+.opt.cb input:checked + span::before { background:var(--gold); box-shadow:inset 0 0 0 3px #241f12; }
 .opt input:focus-visible + span { outline:2px solid var(--gold2); outline-offset:2px; }
-.hint { font-size:12px; color:var(--muted); margin:6px 0 0; }
-details { margin-top:12px; }
-summary { cursor:pointer; color:var(--gold); font-size:14px; }
+.other-in { width:100%; margin-top:8px; padding:10px; border:1px solid var(--line); background:var(--card2); color:var(--ink); font:inherit; }
+.other-in:focus { outline:none; border-color:var(--gold); }
+.sec-h { margin:30px 0 6px; padding-bottom:8px; border-bottom:1px solid var(--gold); font:500 21px/1.3 Georgia,"Times New Roman",serif; color:var(--gold2); }
+.sec-h span { color:var(--gold); margin-right:6px; }
+.sec-i { margin:0 0 14px; color:var(--muted); font-size:14px; }
+.req { color:var(--gold); margin-left:4px; }
+.mx-w { overflow-x:auto; }
+.mx { width:100%; border-collapse:collapse; }
+.mx th, .mx td { padding:0; border-bottom:1px solid var(--line); text-align:center; }
+.mx thead th { padding:6px 4px 10px; font-size:12px; font-weight:500; color:var(--muted); vertical-align:bottom; }
+.mx tbody th { text-align:left; font-weight:400; padding:10px 12px 10px 0; font-size:15px; }
+.mx td label { position:relative; display:block; height:46px; cursor:pointer; }
+.mx td input { position:absolute; opacity:0; inset:0; width:100%; height:100%; margin:0; cursor:pointer; }
+.mx td .mk { position:absolute; left:50%; top:50%; width:18px; height:18px; margin:-9px 0 0 -9px; border:2px solid var(--muted); border-radius:50%; }
+.mx td label:hover .mk { border-color:var(--gold); }
+.mx td input:checked + .mk { border-color:var(--gold); background:radial-gradient(var(--gold) 0 45%, transparent 50%); }
+.mx td input:focus-visible + .mk { outline:2px solid var(--gold2); outline-offset:3px; }
+.mx td .mt { display:none; }
+.mx tbody tr.miss th { color:var(--bad); }
+.fu { margin-top:16px; padding-top:14px; border-top:1px dashed var(--line); }
+.fu p { margin:0; font-size:15px; }
+.hint { font-size:13px; color:var(--muted); margin:6px 0 0; }
 textarea { width:100%; min-height:86px; margin-top:8px; padding:10px; border:1px solid var(--line); background:var(--card2); color:var(--ink); font:inherit; resize:vertical; }
 textarea:focus { outline:none; border-color:var(--gold); }
-.general { background:var(--card); border:1px solid var(--line); padding:18px; margin:0 0 16px; }
-.general h2 { font-size:17px; margin:0 0 4px; }
+.line-in { width:100%; margin-top:8px; padding:12px 10px; border:1px solid var(--line); background:var(--card2); color:var(--ink); font:inherit; }
+.line-in:focus { outline:none; border-color:var(--gold); }
 button.send { width:100%; padding:15px; border:0; background:var(--gold); color:var(--on-gold); font:700 15px inherit; letter-spacing:.14em; text-transform:uppercase; cursor:pointer; }
 button.send:hover { background:var(--gold2); }
 button.send:disabled { opacity:.55; cursor:default; }
@@ -54,8 +76,69 @@ button.send:disabled { opacity:.55; cursor:default; }
 .thanks { text-align:center; padding:56px 16px; background:var(--card); border:1px solid var(--gold); }
 .thanks h2 { font:500 28px Georgia,serif; color:var(--gold); margin:0 0 8px; }
 .hp { position:absolute; left:-9999px; width:1px; height:1px; overflow:hidden; }
+.guide-btn { display:inline-flex; align-items:center; gap:10px; padding:11px 18px; border:1px solid var(--gold); background:transparent; color:var(--gold2); font:600 14px inherit; letter-spacing:.06em; cursor:pointer; margin:0 0 4px; }
+.guide-btn::before { content:"i"; display:inline-grid; place-items:center; width:20px; height:20px; border:1px solid var(--gold); border-radius:50%; font:italic 600 13px Georgia,serif; }
+.guide-btn:hover { background:#241f12; }
+.guide-btn:focus-visible { outline:2px solid var(--gold2); outline-offset:2px; }
+/* окно с гайдом */
+.gm { position:fixed; inset:0; z-index:50; display:flex; align-items:center; justify-content:center; padding:20px; background:rgba(5,5,6,.78); }
+.gm-box { position:relative; display:flex; flex-direction:column; width:100%; max-width:860px; max-height:100%; background:var(--card); border:1px solid var(--gold); box-shadow:0 20px 60px rgba(0,0,0,.6); outline:none; }
+.gm-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 12px 12px 20px; border-bottom:1px solid var(--line); flex:none; }
+.gm-bar b { font:500 18px Georgia,"Times New Roman",serif; color:var(--gold2); }
+.gm-x { width:40px; height:40px; border:1px solid var(--line); background:var(--card2); color:var(--ink); font:300 26px/1 Arial,sans-serif; cursor:pointer; }
+.gm-x:hover { border-color:var(--gold); color:var(--gold2); }
+.gm-body { overflow-y:auto; padding:22px 26px 10px; -webkit-overflow-scrolling:touch; }
+.gm-foot { flex:none; padding:12px 20px; border-top:1px solid var(--line); text-align:right; }
+.gm-foot button { padding:10px 22px; border:1px solid var(--gold); background:var(--gold); color:var(--on-gold); font:700 13px inherit; letter-spacing:.12em; text-transform:uppercase; cursor:pointer; }
+.gm-foot button:hover { background:var(--gold2); }
+.gm-body .g-head { margin-bottom:4px; }
+.gm-body .g-kicker { font-size:11px; letter-spacing:.24em; text-transform:uppercase; color:var(--gold); }
+.gm-body .g-h1 { font:500 clamp(24px,5vw,32px)/1.15 Georgia,"Times New Roman",serif; margin:6px 0 0; }
+.gm-body .g-lead { color:var(--muted); margin:12px 0 18px; font-size:15px; }
+.gm-body .g-toc { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 20px; }
+.gm-body .g-toc a { border:1px solid var(--line); color:var(--ink); text-decoration:none; font-size:13px; padding:7px 12px; }
+.gm-body .g-toc a:hover { border-color:var(--gold); color:var(--gold2); }
+.gm-body .g-sec { border:1px solid var(--line); background:var(--card2); padding:20px 22px; margin:0 0 16px; }
+.gm-body .g-sec h3 { display:flex; align-items:baseline; gap:12px; margin:0; font:500 24px/1.2 Georgia,"Times New Roman",serif; }
+.gm-body .g-n { font:600 12px -apple-system,"Segoe UI",Arial,sans-serif; letter-spacing:.15em; color:var(--gold); }
+.gm-body .g-sec h4 { margin:18px 0 0; font:500 18px Georgia,"Times New Roman",serif; color:var(--gold2); }
+.gm-body .g-where { font-size:13px; color:var(--muted); margin:6px 0 14px; }
+.gm-body .g-where b { color:var(--ink); font-weight:500; }
+.gm-body p { margin:8px 0; font-size:15px; }
+.gm-body ul, .gm-body ol { padding-left:20px; margin:8px 0; font-size:15px; }
+.gm-body li { margin:6px 0; }
+.gm-body li::marker { color:var(--gold); }
+.gm-body .g-btn { display:inline-block; font-size:11px; letter-spacing:.14em; text-transform:uppercase; border:1px solid var(--gold); color:var(--gold2); padding:2px 8px; white-space:nowrap; }
+.gm-body .g-steps { list-style:none; padding:0; counter-reset:gs; }
+.gm-body .g-steps li { counter-increment:gs; position:relative; padding-left:42px; margin:12px 0; }
+.gm-body .g-steps li::before { content:counter(gs); position:absolute; left:0; top:0; width:28px; height:28px; border:1px solid var(--gold); color:var(--gold); display:grid; place-items:center; font-size:13px; }
+.gm-body .g-note { border-left:2px solid var(--gold); background:rgba(200,164,90,.1); padding:10px 14px; margin:14px 0 0; font-size:14px; }
+.gm-body .g-warn { border-left-color:#d9a23a; background:rgba(217,162,58,.12); }
+.gm-body .g-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin:12px 0; }
+.gm-body .g-cell { border:1px solid var(--line); padding:10px 12px; }
+.gm-body .g-cell b { display:block; font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--gold); font-weight:600; }
+.gm-body .g-cell span { font-size:13px; color:var(--muted); }
+.gm-body .g-small { font-size:14px; color:var(--muted); }
+.gm-body .g-foot { color:var(--muted); font-size:13px; border-top:1px solid var(--line); padding-top:14px; margin:20px 0 8px; }
+body.gm-open { overflow:hidden; }
 [hidden] { display:none !important; }
-@media (max-width:560px) { .scale { grid-template-columns:repeat(5,1fr); } .scale span { height:50px; } }
+@media (max-width:700px) {
+  .gm { padding:0; }
+  .gm-box { max-width:none; height:100%; border-width:0; }
+  .gm-body { padding:16px 14px 6px; }
+  .gm-body .g-sec { padding:16px 14px; }
+  .scale { grid-template-columns:1fr; gap:6px; }
+  .scale span { flex-direction:row; justify-content:flex-start; min-height:48px; gap:12px; padding:8px 14px; text-align:left; }
+  .scale b { width:22px; text-align:center; } .scale small { font-size:14px; color:inherit; }
+  .mx, .mx tbody, .mx tr, .mx th, .mx td { display:block; width:100%; }
+  .mx thead { display:none; }
+  .mx tbody tr { border:1px solid var(--line); background:var(--card2); margin:0 0 10px; padding:10px 12px 6px; }
+  .mx tbody th { padding:0 0 8px; font-weight:600; border:0; }
+  .mx td { border:0; text-align:left; }
+  .mx td label { height:auto; min-height:40px; padding:9px 0 9px 32px; display:flex; align-items:center; }
+  .mx td .mk { left:0; margin-left:0; top:50%; }
+  .mx td .mt { display:inline; }
+}
 </style>
 </head>
 <body>
@@ -63,49 +146,88 @@ button.send:disabled { opacity:.55; cursor:default; }
 <div class="brand">White Square Partners · IT</div>
 <h1>{{ s.title }}</h1>
 <div class="rule"></div>
-<p class="intro">{{ s.intro }}</p>
+<p class="intro"><b style="color:var(--gold2);font-weight:600">{{ s.subtitle }}.</b> {{ s.goal }}<br>Вопросы со звёздочкой <span class="req" style="margin:0">*</span> обязательны, остальные — по желанию. Имя и адрес не запоминаются: назвать себя можно только самому, в последнем разделе, и это по желанию.</p>
 
 <div class="thanks" id="thanks" hidden>
     <h2>Спасибо!</h2>
-    <p id="thanks-t">Ваш ответ сохранён.</p>
+    <p id="thanks-t">{{ s.thanks }}</p>
 </div>
 
 <form id="f" novalidate>
-<div class="bar"><div class="bar-t"><span id="bar-n">Отвечено: 0 из {{ s.questions|length }}</span><span></span></div><div class="bar-b"><i id="bar-i"></i></div></div>
-{% for q in s.questions %}
-<section class="q" id="{{ q.id }}">
-    <h2><span>{{ loop.index }}.</span>{{ q.text }}</h2>
-    {% if q.type == 'choice' %}
-    <div class="opts" role="radiogroup" aria-label="{{ q.text }}">
-        {% for o in q.options %}<label class="opt"><input type="radio" name="{{ q.id }}" value="{{ loop.index }}"><span>{{ o.label }}</span></label>{% endfor %}
-    </div>
-    {% else %}
+<div class="bar"><div class="bar-t"><span id="bar-n">Заполнено: 0 из {{ s.questions|length }}</span><span></span></div><div class="bar-b"><i id="bar-i"></i></div></div>
+{% for sec in s.sections %}
+<h2 class="sec-h"><span>{{ loop.index }}.</span>{{ sec.title }}</h2>
+{% if sec.intro %}<p class="sec-i">{{ sec.intro }}</p>{% endif %}
+{% for q in sec.questions %}
+<section class="q" id="{{ q.id }}" data-type="{{ q.type }}">
+    <h2><span>{{ q.num }}.</span>{{ q.text }}{% if q.required %}<b class="req" title="Обязательный вопрос">*</b>{% endif %}</h2>
+    {% if q.note %}<p class="hint" style="margin:-8px 0 12px">{{ q.note }}</p>{% endif %}
+    {% if q.type == 'scale' %}
     <div class="scale" role="radiogroup" aria-label="{{ q.text }}">
-        {% for v in range(s.min, s.max + 1) %}<label><input type="radio" name="{{ q.id }}" value="{{ v }}"><span>{{ v }}</span></label>{% endfor %}
+        {% for l in q.labels %}<label><input type="radio" name="{{ q.id }}" value="{{ loop.index }}"><span><b>{{ loop.index }}</b><small>{{ l }}</small></span></label>{% endfor %}
     </div>
-    <div class="ends"><span>{{ s.min }} — {{ q.low }}</span><span>{{ s.max }} — {{ q.high }}</span></div>
-    {% if q.hint %}<p class="hint">{{ q.hint }}</p>{% endif %}
+    {% elif q.type == 'choice' %}
+    <div class="opts" role="radiogroup" aria-label="{{ q.text }}">
+        {% for o in q.options %}<label class="opt"><input type="radio" name="{{ q.id }}" value="{{ o.id or loop.index }}"><span>{{ o.label }}</span></label>{% endfor %}
+    </div>
+    {% elif q.type == 'multi' %}
+    <div class="opts" aria-label="{{ q.text }}">
+        {% for o in q.options %}
+        <div><label class="opt cb"><input type="checkbox" name="{{ q.id }}" value="{{ o.id or loop.index }}"{% if o.exclusive %} data-ex="1"{% endif %}{% if o.other %} data-other="1"{% endif %}><span>{{ o.label }}</span></label>
+        {% if o.other %}<input class="other-in" type="text" name="o_{{ q.id }}" maxlength="300" placeholder="Укажите, что именно" hidden>{% endif %}</div>
+        {% endfor %}
+    </div>
+    {% elif q.type == 'matrix' %}
+    <div class="mx-w"><table class="mx">
+        <thead><tr><th></th>{% for c in q.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for row in q.rows %}
+        <tr data-row="{{ row.id }}"><th scope="row">{{ row.label }}</th>
+            {% for c in q.columns %}<td><label><input type="radio" name="{{ q.id }}__{{ row.id }}" value="{{ loop.index }}" aria-label="{{ row.label }}: {{ c }}"><i class="mk"></i><span class="mt">{{ c }}</span></label></td>{% endfor %}
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table></div>
+    {% else %}
+    {% if q.guide %}<button type="button" class="guide-btn" data-guide="{{ q.id }}" aria-haspopup="dialog">{{ q.guide.button }}</button>{% endif %}
+    {% if q.line %}<input class="line-in" type="text" name="t_{{ q.id }}" maxlength="{{ q.maxlen or 120 }}" placeholder="Необязательно" autocomplete="name">
+    {% else %}<textarea name="t_{{ q.id }}" maxlength="2000" placeholder="Необязательно"></textarea>{% endif %}
     {% endif %}
-    <details><summary>Добавить комментарий</summary><textarea name="c_{{ q.id }}" maxlength="2000" placeholder="Что именно не так или, наоборот, хорошо? Можно привести пример."></textarea></details>
+    {% if q.followup %}
+    <div class="fu" data-fu="{{ q.id }}"{% if q.followup.when %} data-when="{{ q.followup.when|join(',') }}" hidden{% endif %}>
+        <p>{{ q.followup.text }}</p>
+        {% if q.followup.note %}<p class="hint">{{ q.followup.note }}</p>{% endif %}
+        <textarea name="t_{{ q.id }}" maxlength="2000" placeholder="Необязательно"></textarea>
+    </div>
+    {% endif %}
 </section>
 {% endfor %}
-<div class="general"><h2>Общий комментарий</h2><p class="hint" style="margin:0 0 8px">Что нам улучшить в первую очередь? Чего не хватает в работе IT?</p><textarea name="general" maxlength="2000" placeholder="Необязательно"></textarea></div>
+{% endfor %}
 <div class="hp" aria-hidden="true"><label>Сайт <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
 <button class="send" type="submit" id="send">Отправить</button>
 <p class="msg" id="msg" role="alert"></p>
 </form>
 </div>
+{% for sec in s.sections %}{% for q in sec.questions %}{% if q.guide %}
+<div class="gm" id="gm-{{ q.id }}" role="dialog" aria-modal="true" aria-labelledby="gm-{{ q.id }}-t" hidden>
+    <div class="gm-box" tabindex="-1">
+        <div class="gm-bar"><b id="gm-{{ q.id }}-t">{{ q.guide.title }}</b><button type="button" class="gm-x" data-close aria-label="Закрыть">&times;</button></div>
+        <div class="gm-body">{{ guides[q.guide.file]|safe }}</div>
+        <div class="gm-foot"><button type="button" data-close>Закрыть</button></div>
+    </div>
+</div>
+{% endif %}{% endfor %}{% endfor %}
 <script>
 (function () {
     /* ================== НАСТРОЙКА ==================
        Куда отправлять ответы (OfficePresence, программа officepresence-self на порту 8181). Варианты:
-         'https://cmjr.whitesquarepartners.com:8181/survey/api/submit/{{ s.id }}'   — напрямую (нужен HTTPS на 8181)
-         'http://cmjr.whitesquarepartners.com:8181/survey/api/submit/{{ s.id }}'    — напрямую по HTTP: работает, только если
-                                                                                      эта страница сама открыта по http://
-         'survey-api/submit/{{ s.id }}'                                             — через прокси на этом же сервере (IIS), см. README
+         'https://cmjr.whitesquarepartners.com:8181/survey/api/submit/{{ js.id }}'   — напрямую (нужен HTTPS на 8181)
+         'http://cmjr.whitesquarepartners.com:8181/survey/api/submit/{{ js.id }}'    — напрямую по HTTP: работает, только если
+                                                                                       эта страница сама открыта по http://
+         'survey-api/submit/{{ js.id }}'                                             — через прокси на этом же сервере (IIS), см. README
        ================================================= */
     var API_URL = '__API_URL__';
-    var S = {{ s|tojson }}, f = document.getElementById('f'), msg = document.getElementById('msg'), send = document.getElementById('send');
+    var S = {{ js|tojson }}, f = document.getElementById('f'), msg = document.getElementById('msg'), send = document.getElementById('send');
     var KEY = 'wsp_survey_' + S.id, total = S.questions.length, clientId = null;
     function store(get, val) { try { if (get) return window.localStorage.getItem(KEY); window.localStorage.setItem(KEY, val); } catch (e) { return null; } }
     function uid() {
@@ -115,26 +237,96 @@ button.send:disabled { opacity:.55; cursor:default; }
     }
     function done(text) { f.hidden = true; document.getElementById('thanks').hidden = false; if (text) document.getElementById('thanks-t').textContent = text; window.scrollTo(0, 0); }
     if (store(true)) done('С этого браузера ответ уже отправлен. Спасибо за участие.');
-    function answered() { return S.questions.filter(function (q) { return f.querySelector('input[name="' + q.id + '"]:checked'); }).length; }
-    function progress() { var n = answered(); document.getElementById('bar-n').textContent = 'Отвечено: ' + n + ' из ' + total; document.getElementById('bar-i').style.width = (100 * n / total) + '%'; }
-    f.addEventListener('change', function (ev) { progress(); var sec = ev.target.closest('.q'); if (sec) sec.classList.remove('err'); msg.textContent = ''; });
+    function $$(sel, root) { return Array.prototype.slice.call((root || f).querySelectorAll(sel)); }
+    function textOf(name) { var el = f.elements[name]; return el ? el.value.trim() : ''; }
+
+    // the value of a question as the server wants it, or null when nothing is answered
+    function read(q) {
+        var i, v;
+        if (q.type === 'scale' || q.type === 'choice') { var c = f.querySelector('input[name="' + q.id + '"]:checked'); return c ? parseInt(c.value, 10) : null; }
+        if (q.type === 'multi') { v = $$('input[name="' + q.id + '"]:checked').map(function (x) { return parseInt(x.value, 10); }); return v.length ? v : null; }
+        if (q.type === 'matrix') {
+            var m = {}, any = false;
+            q.rows.forEach(function (r) { var c = f.querySelector('input[name="' + q.id + '__' + r.id + '"]:checked'); if (c) { m[r.id] = parseInt(c.value, 10); any = true; } });
+            return any ? m : null;
+        }
+        return textOf('t_' + q.id) ? true : null;                       // text: counted as answered when not empty
+    }
+    function progress() {
+        var n = S.questions.filter(function (q) { return read(q) !== null; }).length;
+        document.getElementById('bar-n').textContent = 'Заполнено: ' + n + ' из ' + total;
+        document.getElementById('bar-i').style.width = (100 * n / total) + '%';
+    }
+    // follow-ups tied to an answer ("Да"), and the "other" text boxes
+    function sync() {
+        S.questions.forEach(function (q) {
+            var fu = f.querySelector('[data-fu="' + q.id + '"]');
+            if (fu && fu.getAttribute('data-when')) {
+                var v = read(q), ok = v !== null && fu.getAttribute('data-when').split(',').indexOf(String(v)) >= 0;
+                fu.hidden = !ok;
+            }
+        });
+        $$('input[data-other]').forEach(function (cb) { var t = cb.closest('div').querySelector('.other-in'); if (t) t.hidden = !cb.checked; });
+    }
+    f.addEventListener('change', function (ev) {
+        var t = ev.target;
+        if (t.type === 'checkbox' && t.checked) {            // "none of these" excludes the rest, and the rest exclude it
+            $$('input[name="' + t.name + '"]').forEach(function (o) {
+                if (o !== t && ((t.getAttribute('data-ex')) || o.getAttribute('data-ex'))) o.checked = false;
+            });
+        }
+        sync(); progress();
+        var sec = t.closest('.q'); if (sec) sec.classList.remove('err');
+        var tr = t.closest('tr'); if (tr) tr.classList.remove('miss');
+        msg.textContent = '';
+    });
+    f.addEventListener('input', function () { progress(); });
+
+    // the guide in a window (the button of a question with "guide"): Esc, the cross, the dark background or "Закрыть" close it
+    var openGm = null, lastFocus = null;
+    function closeGm() {
+        if (!openGm) return;
+        openGm.hidden = true; document.body.classList.remove('gm-open');
+        if (lastFocus && lastFocus.focus) lastFocus.focus();
+        openGm = null;
+    }
+    $$('[data-guide]').forEach(function (b) {
+        b.addEventListener('click', function () {
+            var gm = document.getElementById('gm-' + b.getAttribute('data-guide')); if (!gm) return;
+            lastFocus = b; openGm = gm; gm.hidden = false; document.body.classList.add('gm-open');
+            var body = gm.querySelector('.gm-body'); if (body) body.scrollTop = 0;
+            gm.querySelector('.gm-box').focus();
+        });
+    });
+    $$('.gm', document).forEach(function (gm) {
+        gm.addEventListener('click', function (ev) {
+            if (ev.target === gm || (ev.target.closest && ev.target.closest('[data-close]'))) { closeGm(); return; }
+            var a = ev.target.closest ? ev.target.closest('[data-go]') : null;              // the contents: scroll inside the window, not the page
+            if (a) { ev.preventDefault(); var el = gm.querySelector('#' + a.getAttribute('data-go')); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+        });
+    });
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && openGm) { ev.preventDefault(); closeGm(); } });
+    sync(); progress();
+
     f.addEventListener('submit', function (ev) {
         ev.preventDefault();
-        var payload = { answers: {}, comments: {}, general: f.elements.general.value, website: f.elements.website.value }, first = null;
-        S.questions.forEach(function (q, i) {
-            var c = f.querySelector('input[name="' + q.id + '"]:checked'), sec = document.getElementById(q.id);
-            if (!c) { sec.classList.add('err'); if (!first) first = { sec: sec, n: i + 1 }; return; }
-            payload.answers[q.id] = parseInt(c.value, 10);
-            var t = f.elements['c_' + q.id].value.trim(); if (t) payload.comments[q.id] = t;
+        var payload = { answers: {}, comments: {}, website: f.elements.website.value }, first = null;
+        S.questions.forEach(function (q) {
+            var v = read(q), sec = document.getElementById(q.id);
+            if (v === null && q.required) { sec.classList.add('err'); if (!first) first = { sec: sec, n: q.num }; return; }
+            if (q.type !== 'text' && v !== null) payload.answers[q.id] = v;
+            var fu = f.querySelector('[data-fu="' + q.id + '"]');
+            if ((q.type === 'text' || (fu && !fu.hidden)) && textOf('t_' + q.id)) payload.comments[q.id] = textOf('t_' + q.id);
+            if (q.type === 'multi') { var o = f.elements['o_' + q.id]; if (o && !o.hidden && o.value.trim()) payload.comments[q.id + '_other'] = o.value.trim(); }
         });
-        if (first) { msg.textContent = 'Ответьте на все вопросы — не хватает ответа на вопрос ' + first.n + '.'; first.sec.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+        if (first) { msg.textContent = 'Ответьте, пожалуйста, на обязательный вопрос ' + first.n + ' (отмечен звёздочкой).'; first.sec.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
         clientId = clientId || uid(); payload.client_id = clientId;      // the same number on a retry: the answer is never saved twice
         send.disabled = true; msg.textContent = '';
         // text/plain: a "simple" request, no CORS preflight; the server reads it as JSON
         fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify(payload) })
             .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Ошибка сервера (' + r.status + ').' }; }); })
             .then(function (j) {
-                if (j.ok) { store(false, '1'); done('Ваш ответ сохранён. Спасибо, что уделили время.'); }
+                if (j.ok) { store(false, '1'); done(S.thanks); }
                 else { msg.textContent = j.error || 'Не удалось отправить. Попробуйте ещё раз.'; send.disabled = false; }
             })
             .catch(function () { msg.textContent = 'Нет связи с сервером анкет. Ответы не потеряны — нажмите «Отправить» ещё раз. Если не помогает, сообщите в IT.'; send.disabled = false; });
