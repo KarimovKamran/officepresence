@@ -5,7 +5,7 @@
 EN = {
     "Посещаемость": "Attendance",
     "Отчёт о посещаемости": "Attendance report",
-    "Таблица по офисам за неделю (пн–пт): статус и отработанные часы по каждому дню, % посещения за неделю и с начала месяца. Скачивается как .xlsx.": "A table by office for the week (Mon–Fri): status and hours worked for each day, attendance % for the week and month to date. Downloads as .xlsx.",
+    "Таблица по офисам за неделю (пн–пт): статус и отработанные часы по каждому дню, % посещения и сумма отработанных часов за неделю и с начала месяца. Скачивается как .xlsx.": "A table by office for the week (Mon–Fri): status and hours worked for each day, attendance % and total hours worked for the week and month to date. Downloads as .xlsx.",
     "Ваш доступ ограничен офисом: <b>{offices}</b>. В отчёте будут только сотрудники этого офиса.": "Your access is limited to the office: <b>{offices}</b>. The report will include only employees of this office.",
     "Список сотрудников пока пуст.": "The employee list is empty yet.",
     "Заполните его на странице «Сотрудники»": "Fill it in on the “Employees” page",
