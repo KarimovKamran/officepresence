@@ -5,6 +5,17 @@ from __future__ import annotations
 DISPLAY_ORDER = ("Legal", "Corp", "Admin")
 
 
+def is_legal(dep) -> bool:
+    """Отдел Legal (без учёта регистра и пробелов). Всё остальное, в том числе пустой отдел, — Non-Legal."""
+    return (dep or "").strip().lower() == "legal"
+
+
+def legal_first(employees) -> list:
+    """Сначала Legal, потом все остальные; порядок внутри каждой группы сохраняется."""
+    employees = list(employees)
+    return [e for e in employees if is_legal(e.dep)] + [e for e in employees if not is_legal(e.dep)]
+
+
 def sort_by_department(employees):
     """Внутри каждого офиса — по отделам. Порядок офисов (по первому появлению) и людей внутри отдела
     сохраняется (сортировка устойчивая)."""

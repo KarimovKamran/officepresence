@@ -18,7 +18,10 @@
         <select name="office">{% for o in offices %}<option value="{{ o }}" {{ 'selected' if o == emp.office else '' }}>{{ o }}</option>{% endfor %}</select>
     </label>
     <label>{{ _('Имя латиницей для сводки дня (Фамилия Имя; пусто — автоматически)') }} <input type="text" name="name_en" value="{{ emp.name_en }}" maxlength="80" placeholder="Chernov Andrey"></label>
-    <label>{{ _('Порядок в таблице (меньше — выше)') }} <input type="number" name="sort_order" value="{{ emp.sort_order }}"></label>
+    <label>{{ _('№ в списке «{group}» офиса (1 — первый; сейчас {pos} из {n})', group='Legal' if legal else 'Non-Legal', pos=position[0], n=position[1]) }}
+        <input type="number" name="position" min="1" max="{{ position[1] }}" value="{{ position[0] }}">
+        <input type="hidden" name="position_was" value="{{ position[0] }}">
+        <span class="muted small">{{ _('Если меняете отдел или офис, номер относится к новому списку; не трогайте его — человек встанет по прежнему порядку.') }}</span></label>
     <label>{{ _('Работает с') }} <input type="date" name="start_date" value="{{ emp.start_date.isoformat() if emp.start_date else '' }}"></label>
     <label>{{ _('Если нет отметок и данных') }}
         <select name="default_status">

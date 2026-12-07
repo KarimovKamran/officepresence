@@ -680,3 +680,18 @@ td.cell.vr-flash-cell { outline: 2px solid #f0b400; outline-offset: -2px; animat
 .ts-arrows { display: inline-flex; gap: 2px; margin-left: 12px; vertical-align: middle; font: 400 16px var(--sans); letter-spacing: 0; }
 .ts-arrows .link-button, .team-sec-row .link-button { padding: 0 4px; }
 .ts-arrows .link-button[disabled], .team-sec-row .link-button[disabled] { opacity: .3; cursor: default; text-decoration: none; }
+
+/* v5.39 «Сотрудники»: Legal / Non-Legal и № прямо в списке */
+.emp-group { margin: 6px 0 22px; }
+.emp-group-h { margin: 14px 0 6px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase; padding-left: 10px; border-left: 4px solid var(--ink); }
+.emp-other .emp-group-h { border-left-color: var(--line); }
+.emp-pos-h { width: 1%; white-space: nowrap; }
+.emp-pos { white-space: nowrap; }
+.data-table td.emp-pos { padding-top: 6px; padding-bottom: 6px; vertical-align: middle; }
+.inline-form.emp-move { display: inline-flex; align-items: center; gap: 2px; margin: 0; flex-wrap: nowrap; }
+.inline-form.emp-move button.link-button[type=submit] { padding: 0 3px; font-size: 13px; background: none; color: var(--ink); border: none; transform: none; }
+.inline-form.emp-move button.link-button[disabled] { opacity: .25; cursor: default; }
+.inline-form.emp-move button.link-button { margin: 0 3px; }
+.emp-move input[type=number].emp-pos-input { width: 3.4em; min-width: 0; padding: 3px 4px; font-size: 13px; text-align: right; margin-right: 2px; }
+.emp-move-default { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); border: 0; }
+.emp-move-hint { margin-top: 18px; }
