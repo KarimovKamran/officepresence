@@ -665,6 +665,7 @@ td.cell.vr-flash-cell { outline: 2px solid #f0b400; outline-offset: -2px; animat
 .so-mx small { display: block; font-size: 11px; color: #6b6b66; font-weight: 400; }
 .so-mx td { background: rgba(138, 116, 64, var(--a, 0)); } .so-mx td.hot { background: rgba(179, 38, 30, var(--a, 0)); }
 .so-mx .so-mx-s { font-weight: 700; background: none !important; }
+.so-win-t td:nth-child(2) { text-align: left; font-weight: 600; }
 
 /* ---------- дашборд: поиск и отделы ---------- */
 .dash-search { display: flex; align-items: center; gap: 14px; margin: 6px 0 8px; flex-wrap: wrap; }

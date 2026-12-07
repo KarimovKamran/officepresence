@@ -185,6 +185,22 @@ def build(defn: dict, rows: list[dict], tz: ZoneInfo) -> bytes:
 
     if not R["count"]:
         _put(ws, r + 1, 2, "Ответов пока нет.", font=_f(color=MUTED))
+    # ---- a vote for colleagues: the leader of each nomination
+    if R["count"] and R["winners"]:
+        _put(ws, r, 2, "Лидеры по номинациям", font=_f(size=13, bold=True, color=INK)); r += 1
+        _head(ws, r, ["Номинация", "Лидер", "", "", "Голосов у лидера", "Всего голосов"])
+        ws.merge_cells(start_row=r, start_column=3, end_row=r, end_column=5); r += 1
+        for w in R["winners"]:
+            names = ", ".join(w["names"]) + (" (поровну)" if len(w["names"]) > 1 else "") if w["names"] else "—"
+            _put(ws, r, 2, f"{w['num']}. {w['label']}", font=_f(), border=BOX, align=WRAP)
+            _put(ws, r, 3, names, font=_f(bold=True, color=INK), border=BOX, align=WRAP)
+            ws.merge_cells(start_row=r, start_column=3, end_row=r, end_column=5)
+            _put(ws, r, 6, w["votes"] or "—", font=_f(bold=True), border=BOX, align=Alignment(horizontal="center"))
+            _put(ws, r, 7, w["n"], font=_f(), border=BOX, align=Alignment(horizontal="center"))
+            if len(names) > 40:
+                ws.row_dimensions[r].height = 30
+            r += 1
+        r += 1
     # ---- the questions, section by section
     for sec in R["sections"] if R["count"] else []:
         r += 1
@@ -214,8 +230,11 @@ def build(defn: dict, rows: list[dict], tz: ZoneInfo) -> bytes:
                     _put(ws, r, 2, b["label"], font=_f(), border=BOX, align=WRAP)
                     _put(ws, r, 3, b["n"], font=_f(), border=BOX, align=Alignment(horizontal="center"))
                     _put(ws, r, 4, b["pct"] / 100, font=_f(bold=True), border=BOX, fmt="0%", align=Alignment(horizontal="center")); r += 1
+                if not x["bars"]:                                       # a nomination nobody voted in yet: no rows, no range
+                    _put(ws, r, 2, "Голосов пока нет.", font=_f(color=MUTED), border=BOX); r += 1
                 last = r - 1
-                ws.conditional_formatting.add(f"D{first}:D{last}", DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color=GOLD, showValue=True))
+                if x["bars"]:
+                    ws.conditional_formatting.add(f"D{first}:D{last}", DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color=GOLD, showValue=True))
                 base = "ответивших" if kind != "multi" else "ответивших (можно было выбрать несколько вариантов, доли считаются от числа ответивших)"
                 _put(ws, r, 2, f"Всего {base}:", font=_f(size=9, color=MUTED), align=WRAP)
                 _put(ws, r, 3, x["n"], font=_f(size=9, bold=True, color=MUTED), align=Alignment(horizontal="center"))
@@ -225,9 +244,14 @@ def build(defn: dict, rows: list[dict], tz: ZoneInfo) -> bytes:
                     _put(ws, r, 3, x["avg"], font=_f(size=9, bold=True, color=MUTED), fmt="0.00", align=Alignment(horizontal="center"))
                     _put(ws, r, 4, x["median"], font=_f(size=9, bold=True, color=MUTED), fmt="0.#", align=Alignment(horizontal="center"))
                 r += 1
-                if x["n"]:
-                    _add(ws, _bar_chart(ws, _title_wrap(f"В{x['num']}. {q.get('short', '')}"), first, last, [TONE[b["tone"]] for b in x["bars"]]), f"F{top}")
-                r = max(r, top + BAR_ROWS)
+                rows_needed = BAR_ROWS
+                if x["n"] and x["bars"]:
+                    ch = _bar_chart(ws, _title_wrap(f"В{x['num']}. {q.get('short', '')}"), first, last, [TONE[b["tone"]] for b in x["bars"]])
+                    if len(x["bars"]) > 8:                                  # a long list (a vote for colleagues): a taller chart
+                        ch.height = 2.5 + 0.55 * len(x["bars"])
+                        rows_needed = int(ch.height / 0.5) + 2
+                    _add(ws, ch, f"F{top}")
+                r = max(r, top + rows_needed)
                 if x.get("others"):
                     _put(ws, r, 2, f"Свои варианты («другое»): {len(x['others'])} — на листе «Комментарии».", font=_f(size=9, color=MUTED)); r += 1
             elif kind == "matrix":
