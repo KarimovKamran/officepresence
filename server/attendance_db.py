@@ -117,6 +117,7 @@ AUDIT_LABELS = {
     "late-reason-delete": "Причина опоздания удалена",
     "employee-add": "Сотрудник добавлен",
     "employee-edit": "Сотрудник изменён",
+    "employee-move": "Сотрудник перенесён (№ в списке)",
     "employee-delete": "Сотрудник удалён",
     "login-link": "Логин привязан",
     "login-unlink": "Логин отвязан",
@@ -501,6 +502,12 @@ class AttendanceStore:
                 ),
             )
             return int(cur.lastrowid)
+
+    def set_order(self, employee_ids: list[int]) -> None:
+        """Write sort_order 1, 2, 3 … in the given order (one office: its whole list, hidden and HR-only people too)."""
+        with self._connect() as conn:
+            for n, eid in enumerate(employee_ids, start=1):
+                conn.execute("UPDATE att_employees SET sort_order = ? WHERE id = ?", (n, eid))
 
     def update_employee(
         self,

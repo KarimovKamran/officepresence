@@ -36,7 +36,7 @@ from flask import (
 from server import allin, attendance_report, daily_summary
 from server.hr_summary import make_docx
 from server.i18n import current_lang, t
-from server.departments import sort_by_department
+from server.departments import is_legal, legal_first, sort_by_department
 from server.attendance_db import (
     AUDIT_LABELS,
     KINDS,
@@ -155,6 +155,48 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         )
 
     by_department = sort_by_department
+
+    # ---- № in the list of the "Сотрудники" page: per office, two groups — Legal first, then Non-Legal (everyone else) ----
+    def office_list(office: str) -> list:
+        """The whole list of one office as it is numbered: Legal, then Non-Legal, each by sort_order (hidden and HR-only included)."""
+        people = sorted((e for e in store.list_employees(include_inactive=True, include_hr_only=True) if e.office == office),
+                        key=lambda e: (e.sort_order, e.id))
+        return legal_first(people)
+
+    def seen_here(e) -> bool:
+        """The people the current user sees in the list (HR-only people are the admin's only); № counts only them."""
+        return is_admin() or not e.hr_only
+
+    def list_position(emp) -> tuple[int, int]:
+        """(№ of the person inside their group, size of the group) as the current user sees it."""
+        group = [e for e in office_list(emp.office) if is_legal(e.dep) == is_legal(emp.dep) and seen_here(e)]
+        ids = [e.id for e in group]
+        return (ids.index(emp.id) + 1 if emp.id in ids else len(ids) + 1), len(ids)
+
+    def move_in_list(employee_id: int, *, position: int | None = None, delta: int = 0) -> bool:
+        """Put the person to № `position` (or `delta` places up/down) inside their group (Legal / Non-Legal) of their office
+        and renumber the office 1, 2, 3 … (Legal first). People the current user does not see keep their places.
+        True if the order changed."""
+        emp = store.get_employee(employee_id, include_hr_only=True)
+        if emp is None:
+            return False
+        full = office_list(emp.office)
+        legal = is_legal(emp.dep)
+        group = [e for e in full if is_legal(e.dep) == legal]
+        vis = [e for e in group if seen_here(e) or e.id == emp.id]
+        old = next(n for n, e in enumerate(vis) if e.id == emp.id)
+        new = (position - 1) if position is not None else old + delta
+        new = max(0, min(len(vis) - 1, new))
+        sequential = [e.sort_order for e in full] == list(range(1, len(full) + 1))
+        if new == old and sequential:
+            return False
+        moved = vis.pop(old)
+        vis.insert(new, moved)
+        it = iter(vis)
+        group = [next(it) if (seen_here(e) or e.id == emp.id) else e for e in group]
+        others = [e for e in full if is_legal(e.dep) != legal]
+        store.set_order([e.id for e in (group + others if legal else others + group)])
+        return new != old
 
     def employee_groups(employees):
         """[(office, dep, [Employee…])…] — для выпадающего списка: город, внутри него отдел.
@@ -308,9 +350,11 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
                     "hint_name": hint[0].full_name if hint else None,
                 }
             )
-        groups: dict[str, list] = {}
+        # every office: two tables, Legal and Non-Legal; № is the place inside the table (it is what «№» in the card changes)
+        groups: dict[str, dict] = {}
         for e in employees:
-            groups.setdefault(e.office or "—", []).append(
+            office = groups.setdefault(e.office or "—", {"legal": [], "other": []})
+            office["legal" if is_legal(e.dep) else "other"].append(
                 {"emp": e, "logins": [f"{d}\\{u}" if d else u for d, u in logins.get(e.id, [])]}
             )
         return render_template(
@@ -327,6 +371,25 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
 
     def _redirect_employees():
         return redirect(url_for("employees_page"))
+
+    @app.post("/employees/<int:employee_id>/move")
+    @login_required
+    def employee_move(employee_id: int):
+        """The ▲ ▼ buttons and the № box in the list: move the person inside their group (Legal / Non-Legal) of their office."""
+        emp = require_employee(employee_id)
+        direction = request.form.get("dir", "")
+        if direction in ("up", "down"):
+            changed = move_in_list(employee_id, delta=-1 if direction == "up" else 1)
+        else:
+            position = _int_or_none(request.form.get("pos"))
+            if position is None or position < 1:
+                flash(t("Укажите номер: 1, 2, 3 …"))
+                return redirect(url_for("employees_page", _anchor=f"e{employee_id}"))
+            changed = move_in_list(employee_id, position=position)
+        if changed:
+            pos, _n = list_position(store.get_employee(employee_id, include_hr_only=True))
+            store.audit(current_user(), "employee-move", f"#{employee_id} {emp.full_name} -> {pos}")
+        return redirect(url_for("employees_page", _anchor=f"e{employee_id}"))
 
     @app.post("/employees/seed")
     @login_required
@@ -418,7 +481,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
                     default_status=request.form.get("default_status", "auto"),
                     start_date=_parse_date(request.form.get("start_date")),
                     active=request.form.get("active") == "1",
-                    sort_order=_int_or_none(request.form.get("sort_order")),
+                    sort_order=None,      # the place in the list is changed below, by № (not by a raw sort number)
                     hr_only=(request.form.get("hr_only") == "1") if is_admin() else None,
                     name_en=request.form.get("name_en", ""),
                 )
@@ -426,12 +489,17 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
                 flash(t(str(exc)))
                 return redirect(url_for("employee_edit", employee_id=employee_id))
             store.audit(current_user(), "employee-edit", f"#{employee_id} {request.form.get('full_name', '').strip()}")
+            position, was = _int_or_none(request.form.get("position")), _int_or_none(request.form.get("position_was"))
+            if position is not None and position >= 1 and position != was:
+                if move_in_list(employee_id, position=position):
+                    pos, _n = list_position(store.get_employee(employee_id, include_hr_only=True))
+                    store.audit(current_user(), "employee-move", f"#{employee_id} {request.form.get('full_name', '').strip()} -> {pos}")
             flash(t("Сохранено."))
-            return _redirect_employees()
+            return redirect(url_for("employees_page", _anchor=f"e{employee_id}"))
         logins = store.logins_by_employee().get(employee_id, [])
         can_delete = scope() is None  # admin and assistants without an office limit only
         return render_template(
-            "employee_edit.html", emp=emp, logins=logins, offices=allowed_offices(), deps=dep_choices(),
+            "employee_edit.html", emp=emp, logins=logins, position=list_position(emp), legal=is_legal(emp.dep), offices=allowed_offices(), deps=dep_choices(),
             can_delete=can_delete, data_counts=store.employee_data_counts(employee_id) if can_delete else None,
             can_hr_only=is_admin(), handovers=handover_rows(emp, logins), today=today_local(),
         )

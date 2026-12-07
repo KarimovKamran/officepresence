@@ -28,6 +28,19 @@
     <div class="so-kpi"><b class="so-small">{{ r.first }}<br>{{ r.last }}</b><span>{{ _('первый и последний ответ') }}</span></div>
 </div>
 
+{% if r.winners %}
+<section class="so-q so-win">
+    <h3>{{ _('Лидеры по номинациям') }}</h3>
+    <div class="so-mx-w"><table class="so-mx so-win-t">
+        <thead><tr><th>{{ _('Номинация') }}</th><th>{{ _('Лидер') }}</th><th>{{ _('Голосов у лидера') }}</th><th>{{ _('Всего голосов') }}</th></tr></thead>
+        <tbody>
+        {% for w in r.winners %}
+        <tr><th>{{ w.num }}. {{ w.label }}</th><td>{{ w.names|join(', ') if w.names else '—' }}{% if w.names|length > 1 %} <small>({{ _('поровну') }})</small>{% endif %}</td><td>{{ w.votes or '—' }}</td><td>{{ w.n }}</td></tr>
+        {% endfor %}
+        </tbody></table></div>
+</section>
+{% endif %}
+
 {% macro bars(list) %}
 <div class="so-opts">
     {% for o in list %}
@@ -53,8 +66,9 @@
         {{ bars(x.bars) }}
     </div>
     {% elif x.kind in ('choice', 'multi') %}
+    {% if x.q.people and not x.bars %}<p class="muted">{{ _('Голосов пока нет.') }}</p>{% endif %}
     {{ bars(x.bars) }}
-    <div class="so-shares">{{ _('ответов') }}: {{ x.n }}{% if x.kind == 'multi' %} · {{ _('можно было выбрать несколько вариантов: проценты считаются от числа ответивших') }}{% endif %}</div>
+    <div class="so-shares">{{ _('ответов') }}: {{ x.n }}{% if x.q.people %} · {{ _('показаны только те, за кого голосовали') }}{% elif x.kind == 'multi' %} · {{ _('можно было выбрать несколько вариантов: проценты считаются от числа ответивших') }}{% endif %}</div>
     {% if x.others %}<details><summary>{{ _('Свои варианты («другое»)') }}: {{ x.others|length }}</summary>{{ quotes(x.others) }}</details>{% endif %}
     {% elif x.kind == 'matrix' %}
     <div class="so-mx-w"><table class="so-mx">
