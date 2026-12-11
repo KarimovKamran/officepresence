@@ -107,22 +107,55 @@
     </form>
 </details>
 
-{% for office, items in groups.items() %}
-<h2>{{ office }} ({{ items|length }})</h2>
-<table class="data-table">
-    <thead><tr><th>№</th><th>Dep</th><th>{{ _('Должность') }}</th><th>{{ _('Сотрудник') }}</th><th>{{ _('Логины') }}</th><th></th></tr></thead>
+{% macro emp_table(rows, title, cls) -%}
+<section class="emp-group {{ cls }}">
+<h3 class="emp-group-h">{{ title }} <span class="muted">({{ rows|length }})</span></h3>
+{% if rows %}
+<table class="data-table emp-table">
+    <thead><tr><th class="emp-pos-h">№</th><th>Dep</th><th>{{ _('Должность') }}</th><th>{{ _('Сотрудник') }}</th><th>{{ _('Логины') }}</th><th></th></tr></thead>
     <tbody>
-    {% for it in items %}
-    <tr class="{{ '' if it.emp.active else 'inactive-row' }}">
-        <td>{{ loop.index }}</td>
+    {% for it in rows %}
+    <tr id="e{{ it.emp.id }}" class="{{ '' if it.emp.active else 'inactive-row' }}">
+        <td class="emp-pos">
+            <form method="post" action="{{ url_for('employee_move', employee_id=it.emp.id) }}" class="inline-form emp-move">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" name="dir" value="pos" class="emp-move-default" tabindex="-1" aria-hidden="true">OK</button>
+                <input type="number" name="pos" value="{{ loop.index }}" min="1" max="{{ rows|length }}" class="emp-pos-input"
+                       title="{{ _('Новый номер в списке: введите и нажмите Enter') }}" aria-label="{{ _('№ в списке') }}" data-was="{{ loop.index }}">
+                <button type="submit" name="dir" value="up" class="link-button" title="{{ _('Выше') }}" aria-label="{{ _('Выше') }}" {{ 'disabled' if loop.first else '' }}>▲</button>
+                <button type="submit" name="dir" value="down" class="link-button" title="{{ _('Ниже') }}" aria-label="{{ _('Ниже') }}" {{ 'disabled' if loop.last else '' }}>▼</button>
+            </form>
+        </td>
         <td>{{ it.emp.dep }}</td>
         <td>{{ it.emp.job_title }}</td>
-        <td>{{ it.emp.full_name }}{% if not it.emp.active %} <span class="muted">{{ _('(скрыт)') }}</span>{% endif %}{% if it.emp.hr_only %} <span class="hr-badge">HR</span>{% endif %}{% if it.emp.default_status == 'office' %} <span class="muted">{{ _('(без ПК)') }}</span>{% endif %}</td>
+        <td>{{ it.emp.full_name }}{% if not it.emp.active %} <span class="muted">{{ _('(скрыт)') }}</span>{% endif %}{% if it.emp.hr_only %} <span class="hr-badge">HR</span>{% endif %}{% if it.emp.no_attendance %} <span class="muted">{{ _('(без посещаемости)') }}</span>{% endif %}{% if it.emp.default_status == 'office' %} <span class="muted">{{ _('(без ПК)') }}</span>{% endif %}</td>
         <td>{% if it.logins %}{{ it.logins|join(', ') }}{% else %}<span class="muted">{{ _('не привязан') }}</span>{% endif %}</td>
         <td><a href="{{ url_for('employee_edit', employee_id=it.emp.id) }}">{{ _('Изменить') }}</a></td>
     </tr>
     {% endfor %}
     </tbody>
 </table>
+{% else %}
+<p class="muted">{{ _('Нет сотрудников.') }}</p>
+{% endif %}
+</section>
+{%- endmacro %}
+
+{% if groups %}
+<p class="muted emp-move-hint">{{ _('Номер в списке меняется прямо здесь: ▲ / ▼ — на одно место, или введите новый № и нажмите Enter. Нумерация своя у Legal и у Non-Legal в каждом офисе (Legal — отдел «Legal», Non-Legal — все остальные отделы и люди без отдела); в этом же порядке люди идут в отчётах и календарях.') }}</p>
+{% endif %}
+{% for office, g in groups.items() %}
+<h2>{{ office }} ({{ g.legal|length + g.other|length }})</h2>
+{{ emp_table(g.legal, 'Legal', 'emp-legal') }}
+{{ emp_table(g.other, 'Non-Legal', 'emp-other') }}
 {% endfor %}
+<script>
+/* № box: Enter sends it; leaving the box with a changed number sends it too (not when going to ▲ / ▼ of the same row) */
+document.querySelectorAll('.emp-pos-input').forEach(function (box) {
+    box.addEventListener('blur', function (ev) {
+        if (ev.relatedTarget && ev.relatedTarget.form === box.form) return;
+        if (box.value && box.value !== box.dataset.was) box.form.requestSubmit(box.form.querySelector('.emp-move-default'));
+    });
+});
+</script>
 {% endblock %}

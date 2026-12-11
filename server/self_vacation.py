@@ -37,7 +37,7 @@ from server.attendance_db import HR_UI_LABELS, UI_LABELS, AttendanceStore, _norm
 from server.db import PresenceRepository  # noqa: E402
 from server.i18n import register_i18n, t  # noqa: E402
 from server.settings import DEFAULT_CONFIG_PATH, Settings, load_settings  # noqa: E402
-from server.vacation import compute_counters, load_rules  # noqa: E402
+from server.vacation import accrual, compute_counters, load_rules  # noqa: E402
 
 # kinds shown to the employee (his own upcoming periods) and how to call them
 _SHOWN = ("pv", "pvw", "vacation", "sl", "ul")
@@ -184,7 +184,19 @@ def create_self_app(settings: Settings | None = None) -> Flask:
         emp = who.employee
         today = today_for(emp)
         marks = own_marks(emp, today)
-        counters = compute_counters([emp], {(emp.id, d): k for d, k in marks.items()}, {}, rules, today)[emp.id]
+        hol = {emp.office: {d for (o, d) in store.get_holidays(date(today.year - 1, 1, 1), date(today.year + 2, 12, 31)) if o == emp.office}}
+        counters = compute_counters([emp], {(emp.id, d): k for d, k in marks.items()}, hol, rules, today)[emp.id]
+        # what to plan for next year: next year's days (by the rules, without carry) + what is left of this year
+        rule = rules.for_office(emp.office)
+        nxt = today.year + 1
+        next_days = accrual(rule, emp, nxt, date(nxt, 12, 31))["year"] if rule.accrual != "formula" else counters["ent"]
+        working = rule.count == "working"
+        planned_next = sum(1 for d, k in marks.items() if d.year == nxt and k in ("vacation", "pv", "pvw")
+                           and (not working or (d.weekday() < 5 and d not in hol[emp.office])))
+        left_now = max(0.0, counters["rest"])
+        plan = {"year": nxt, "next_days": round(next_days + 1e-9, 2), "carry": round(left_now + 1e-9, 2),
+                "total": round(next_days + left_now + 1e-9, 2), "planned": planned_next,
+                "to_plan": round(next_days + left_now - planned_next + 1e-9, 2)}
         periods = []                                   # his upcoming and running periods (a running one from its real start)
         for kind in _SHOWN:
             for first, last in _runs([d for d, k in marks.items() if k == kind]):
@@ -200,7 +212,7 @@ def create_self_app(settings: Settings | None = None) -> Flask:
             mark_label = {**UI_LABELS, **HR_UI_LABELS}.get(mark[0], mark[0])
         return render_template(
             "self_vacation.html", who=who, problem="", emp=emp, today=today, max_date=today + timedelta(days=_FAR_FUTURE_DAYS),
-            counters=counters, periods=periods, max_days=cfg["max_days"], today_mark=mark[0] if mark else "", today_mine=mine,
+            counters=counters, plan=plan, periods=periods, max_days=cfg["max_days"], today_mark=mark[0] if mark else "", today_mine=mine,
             today_label=mark_label,
         )
 

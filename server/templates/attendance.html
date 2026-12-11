@@ -35,6 +35,25 @@
     <button type="submit">{{ _('Сформировать и скачать') }}</button>
 </form>
 
+<h2>{{ _('Отчёт за месяц') }}</h2>
+<p class="muted">{{ _('Таблица по офисам за месяц, как в файле HR: по каждому сотруднику — количество рабочих дней Office, Remote, Vacation, B. trip, Sick, New и % посещения. Праздники офиса в рабочие дни не входят; дни до даты выхода — New. Текущий месяц считается по вчерашний день. Скачивается как .xlsx.') }}</p>
+<form method="post" action="{{ url_for('attendance_month_report') }}" class="report-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>
+        {{ _('Месяц') }}
+        <select name="month">
+            {% for m in month_names %}<option value="{{ loop.index }}"{% if loop.index == month_default.month %} selected{% endif %}>{{ m }}</option>{% endfor %}
+        </select>
+    </label>
+    <label>
+        {{ _('Год') }}
+        <select name="year">
+            {% for y in month_years %}<option value="{{ y }}"{% if y == month_default.year %} selected{% endif %}>{{ y }}</option>{% endfor %}
+        </select>
+    </label>
+    <button type="submit">{{ _('Сформировать и скачать') }}</button>
+</form>
+
 {% if can_hours_report %}
 <h2>{{ _('Отработанные часы, %') }}</h2>
 <p class="muted">{{ _('По каждому сотруднику: отработанные часы в процентах от нормы (5-дневная неделя, 8 часов в день) по дням, неделям и месяцам выбранного периода — на отдельных листах .xlsx, со шкалами, как в недельном отчёте. 100% — норма, больше 100% — переработка. Праздники офиса, отпуск, больничный и командировка в норму не входят и показаны статусом.') }}</p>

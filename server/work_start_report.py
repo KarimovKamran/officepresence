@@ -95,6 +95,7 @@ def compute_work_start(
     rank = {o: i for i, o in enumerate(order)}
 
     employees = [e for e in store.list_employees() if offices is None or e.office in offices]
+    employees = [e for e in employees if not getattr(e, "no_attendance", False)]  # «только в календарях»
     employees.sort(key=lambda e: (rank.get(e.office, len(rank)), e.sort_order, e.id))
     by_id = {e.id: e for e in employees}
     rows = {e.id: PersonRow(e.id, e.full_name, e.job_title) for e in employees}

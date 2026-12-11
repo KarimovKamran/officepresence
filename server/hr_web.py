@@ -164,7 +164,8 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
             "year": year,
             "today": today.isoformat(),
             "employees": [
-                {"id": e.id, "name": e.full_name, "office": e.office, "dep": e.dep, "job": e.job_title, "hr": e.hr_only}
+                {"id": e.id, "name": e.full_name, "office": e.office, "dep": e.dep, "job": e.job_title, "hr": e.hr_only,
+                 "vfrom": e.vac_from.isoformat() if e.vac_from else None}
                 for e in emps
             ],
             "marks": marks,
@@ -354,11 +355,15 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
             raw_date = (request.form.get("start_date") or "").strip()
             start = _parse_date(raw_date)
             extra, carry = _num_or_none(request.form.get("vac_extra")), _num_or_none(request.form.get("vac_carry"))
-            if (raw_date and start is None) or extra is None or carry is None:
+            raw_norm = (request.form.get("vac_norm") or "").strip()
+            raw_from = (request.form.get("vac_from") or "").strip()
+            vfrom = _parse_date(raw_from) if raw_from else None
+            norm = _num_or_none(raw_norm) if raw_norm else None
+            if (raw_date and start is None) or extra is None or carry is None or (raw_norm and norm is None) or (raw_from and vfrom is None):
                 flash(t("Некорректные данные."))
                 return redirect(url_for("hr_employee_edit", employee_id=employee_id))
             try:
-                store.set_hr_fields(employee_id, start_date=start, vac_extra=extra, vac_carry=carry, username=current_user())
+                store.set_hr_fields(employee_id, start_date=start, vac_extra=extra, vac_carry=carry, username=current_user(), vac_norm=norm, vac_from=vfrom)
             except ValueError as exc:
                 flash(t(str(exc)))
                 return redirect(url_for("hr_employee_edit", employee_id=employee_id))
@@ -464,8 +469,10 @@ def build_workbook(store: AttendanceStore, employees, year: int, today: date, co
 
     head_row, day_row, first_data = 14, 15, 16
     as_of = f"\n(As of {date.fromisoformat(asof).strftime('%d/%m/%Y')})" if asof else "\n(all planned days counted)"
-    headers = ["Employee", "Location", "Position", "Vacation days entitled", "Taken (V)", "Planned (PV)",
-               "Under review (TD)", "Days left" + as_of, "SK used (of year limit)", "Study leave left"]
+    bal_date = date.fromisoformat(asof) if asof else today
+    headers = ["Employee", "Location", "Position", "Vacation days entitled (carry + year)", "Taken (V)", "Planned (PV)",
+               "Under review (TD)", "Days left" + as_of, f"Balance as of {bal_date.strftime('%d/%m/%Y')}\n(carry + earned - taken)",
+               "SK used (of year limit)", "Study leave left"]
     for col, title in enumerate(headers, start=1):
         c = ws.cell(day_row, col, title)
         c.font = bold
@@ -493,7 +500,7 @@ def build_workbook(store: AttendanceStore, employees, year: int, today: date, co
     ws.column_dimensions["A"].width = 26
     ws.column_dimensions["B"].width = 20
     ws.column_dimensions["C"].width = 36
-    for letter in "DEFGHIJ":
+    for letter in "DEFGHIJK":
         ws.column_dimensions[letter].width = 15
     ws.row_dimensions[day_row].height = 45
 
@@ -509,8 +516,9 @@ def build_workbook(store: AttendanceStore, employees, year: int, today: date, co
         if c:
             for k, key in enumerate(("ent", "v", "pv", "td", "rest"), start=4):
                 ws.cell(r, k, c[key])
-            ws.cell(r, 9, f"{c['sk']:g} / {c['sk_limit']:g}")
-            ws.cell(r, 10, c["sl_left"])
+            ws.cell(r, 9, c.get("bal"))
+            ws.cell(r, 10, f"{c['sk']:g} / {c['sk_limit']:g}")
+            ws.cell(r, 11, c["sl_left"])
         for d, c_idx in day_col.items():
             kind = by_day.get(d)
             cell = ws.cell(r, c_idx)

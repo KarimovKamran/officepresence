@@ -248,7 +248,7 @@ table.cal tr.dep-row td { background: #faf9f7; text-align: left; padding: 2px 10
 table.cal tbody tr:not(.holiday-row) td.name-col { cursor: pointer; }
 table.cal tr.row-hl td { box-shadow: inset 0 2px 0 var(--accent), inset 0 -2px 0 var(--accent); }
 table.cal tr.row-hl td.today { box-shadow: inset 2px 0 0 #f59e0b, inset -2px 0 0 #f59e0b, inset 0 2px 0 var(--accent), inset 0 -2px 0 var(--accent); }
-table.cal tr.row-hl td.name-col, table.cal.hr tr.row-hl td.c-ent, table.cal.hr tr.row-hl td.c-used, table.cal.hr tr.row-hl td.c-plan, table.cal.hr tr.row-hl td.c-rest, table.cal.hr tr.row-hl td.c-info, table.cal.hr tr.row-hl td.c-sk, table.cal.hr tr.row-hl td.c-sl { background: #e3efd8; font-weight: 600; }
+table.cal tr.row-hl td.name-col, table.cal.hr tr.row-hl td.c-ent, table.cal.hr tr.row-hl td.c-used, table.cal.hr tr.row-hl td.c-plan, table.cal.hr tr.row-hl td.c-rest, table.cal.hr tr.row-hl td.c-info, table.cal.hr tr.row-hl td.c-sk, table.cal.hr tr.row-hl td.c-sl, table.cal.hr tr.row-hl td.c-bal { background: #e3efd8; font-weight: 600; }
 table.cal tr.row-hl td.cell:not([class*="kind-"]):not([class*="hk-"]):not(.hol):not(.weekend):not(.training) { background: #f1f7ea; }
 table.cal td.cell { cursor: pointer; font-size: 11px; }
 table.cal td.cell:hover { outline: 2px solid var(--ink); outline-offset: -2px; }
@@ -399,8 +399,12 @@ table.cal.hr th.c-plan, table.cal.hr td.c-plan { left: 354px; }
 table.cal.hr th.c-rest, table.cal.hr td.c-rest { left: 418px; width: 78px; min-width: 78px; max-width: 78px; }
 table.cal.hr th.c-ent, table.cal.hr th.c-used, table.cal.hr th.c-plan, table.cal.hr th.c-rest, table.cal.hr th.c-sk, table.cal.hr th.c-sl { background: var(--surface); top: 0; z-index: 4; font-size: 10px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-dim); padding: 0 4px; }
 table.cal.hr th.c-rest .asof { display: block; font-size: 9px; letter-spacing: 0; text-transform: none; }
-table.cal.hr td.c-rest { border-right: 2px solid var(--line-solid); }
+
 table.cal.hr td.neg { color: #b3261e; }
+table.cal.hr td.cell.pre-contract { opacity: 0.45; font-style: italic; }
+table.cal.hr th.c-bal, table.cal.hr td.c-bal { position: sticky; left: 496px; z-index: 3; min-width: 78px; width: 78px; max-width: 78px; box-sizing: border-box; padding: 0 4px; background: #fff; font-size: 13px; font-weight: 600; border-right: 2px solid var(--line-solid); }
+table.cal.hr th.c-bal { background: var(--surface); top: 0; z-index: 4; font-size: 10px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-dim); }
+table.cal.hr th.c-bal .asof { display: block; font-size: 9px; letter-spacing: 0; text-transform: none; }
 table.cal.hr th.c-sk, table.cal.hr td.c-sk, table.cal.hr th.c-sl, table.cal.hr td.c-sl { min-width: 70px; width: 70px; padding: 0 6px; background: #fff; font-size: 12px; }
 table.cal.hr th.c-sk, table.cal.hr th.c-sl { background: var(--surface); }
 table.cal.hr th.c-info, table.cal.hr td.c-info { min-width: 130px; padding: 0 8px; text-align: left; white-space: nowrap; background: #fff; font-size: 12px; }
@@ -665,6 +669,7 @@ td.cell.vr-flash-cell { outline: 2px solid #f0b400; outline-offset: -2px; animat
 .so-mx small { display: block; font-size: 11px; color: #6b6b66; font-weight: 400; }
 .so-mx td { background: rgba(138, 116, 64, var(--a, 0)); } .so-mx td.hot { background: rgba(179, 38, 30, var(--a, 0)); }
 .so-mx .so-mx-s { font-weight: 700; background: none !important; }
+.so-win-t td:nth-child(2) { text-align: left; font-weight: 600; }
 
 /* ---------- дашборд: поиск и отделы ---------- */
 .dash-search { display: flex; align-items: center; gap: 14px; margin: 6px 0 8px; flex-wrap: wrap; }
@@ -679,3 +684,18 @@ td.cell.vr-flash-cell { outline: 2px solid #f0b400; outline-offset: -2px; animat
 .ts-arrows { display: inline-flex; gap: 2px; margin-left: 12px; vertical-align: middle; font: 400 16px var(--sans); letter-spacing: 0; }
 .ts-arrows .link-button, .team-sec-row .link-button { padding: 0 4px; }
 .ts-arrows .link-button[disabled], .team-sec-row .link-button[disabled] { opacity: .3; cursor: default; text-decoration: none; }
+
+/* v5.39 «Сотрудники»: Legal / Non-Legal и № прямо в списке */
+.emp-group { margin: 6px 0 22px; }
+.emp-group-h { margin: 14px 0 6px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase; padding-left: 10px; border-left: 4px solid var(--ink); }
+.emp-other .emp-group-h { border-left-color: var(--line); }
+.emp-pos-h { width: 1%; white-space: nowrap; }
+.emp-pos { white-space: nowrap; }
+.data-table td.emp-pos { padding-top: 6px; padding-bottom: 6px; vertical-align: middle; }
+.inline-form.emp-move { display: inline-flex; align-items: center; gap: 2px; margin: 0; flex-wrap: nowrap; }
+.inline-form.emp-move button.link-button[type=submit] { padding: 0 3px; font-size: 13px; background: none; color: var(--ink); border: none; transform: none; }
+.inline-form.emp-move button.link-button[disabled] { opacity: .25; cursor: default; }
+.inline-form.emp-move button.link-button { margin: 0 3px; }
+.emp-move input[type=number].emp-pos-input { width: 3.4em; min-width: 0; padding: 3px 4px; font-size: 13px; text-align: right; margin-right: 2px; }
+.emp-move-default { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); border: 0; }
+.emp-move-hint { margin-top: 18px; }

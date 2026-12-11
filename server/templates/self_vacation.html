@@ -45,13 +45,12 @@
 </section>
 
 <section class="sv-counters" aria-label="{{ _('Дни отпуска') }}">
-    <div class="sv-cnt"><span class="sv-n">{{ '%g'|format(counters.ent) }}</span><span class="sv-l">{{ _('Положено') }}</span></div>
-    <div class="sv-cnt"><span class="sv-n">{{ counters.v }}</span><span class="sv-l">{{ _('Взято') }}</span></div>
-    <div class="sv-cnt"><span class="sv-n">{{ counters.pv }}</span><span class="sv-l">{{ _('Запланировано') }}</span></div>
-    <div class="sv-cnt"><span class="sv-n">{{ counters.td }}</span><span class="sv-l">{{ _('На рассмотрении') }}</span></div>
-    <div class="sv-cnt sv-rest{{ ' sv-neg' if counters.rest < 0 else '' }}"><span class="sv-n">{{ '%g'|format(counters.rest) }}</span><span class="sv-l">{{ _('Остаток') }}</span></div>
+    <div class="sv-cnt sv-rest{{ ' sv-neg' if counters.rest < 0 else '' }}"><span class="sv-n">{{ '%g'|format(counters.rest) }}</span><span class="sv-l">{{ _('Доступно по остатку на {y} год', y=counters.ys[0:4]) }}</span></div>
+    {% if plan %}<div class="sv-cnt sv-rest{{ ' sv-neg' if plan.to_plan < 0 else '' }}"><span class="sv-n">{{ '%g'|format(plan.to_plan) }}</span><span class="sv-l">{{ _('Нужно спланировать на {y} год', y=plan.year) }}</span></div>{% endif %}
 </section>
-<p class="muted small">{{ _('Отпускной год') }}: {{ counters.ys[8:10] }}.{{ counters.ys[5:7] }}.{{ counters.ys[0:4] }} — {{ counters.ye[8:10] }}.{{ counters.ye[5:7] }}.{{ counters.ye[0:4] }}. {{ _('Дни считаются календарные, выходные внутри отпуска входят.') }}</p>
+<p class="muted small">{{ _('Остаток {y} года — с учётом взятых, запланированных и ожидающих согласования дней.', y=counters.ys[0:4]) }}
+{% if plan %}{{ _('На {y} год: {n} дн. по норме', y=plan.year, n=('%g' % plan.next_days)) }}{% if plan.carry %} + {{ _('{a} остатка {b} года', a=('%g' % plan.carry), b=counters.ys[0:4]) }}{% endif %}{% if plan.planned %}, {{ _('уже запланировано {a}', a=plan.planned) }}{% endif %}.{% endif %}
+{% if counters.count == 'working' %}{{ _('Дни считаются рабочие.') }}{% else %}{{ _('Дни считаются календарные, выходные внутри отпуска входят.') }}{% endif %}</p>
 
 <section class="sv-box">
     <h2 class="sv-h">{{ _('Запланировать отпуск') }}</h2>

@@ -144,7 +144,7 @@
         {% endfor %}
     </tbody>
 </table>
-<p class="muted small">{{ _('Рабочий год отпуска считается от даты приёма («Работает с» в карточке сотрудника; без неё — календарный год). «Положено» — по формуле офиса (норма + дополнительные дни + перенос); «Взято» — V, «План» — PV и TD; «Остаток» = положено − взято − план. Дни отпуска календарные. SK — 10 дней в календарном году, учебный отпуск — 0,83 дня за полный месяц работы в году (оба с 01.01 заново, считаются рабочие дни). «Итого» месяца — V, PV и TD. При отметке отпуска (V, PV, TD) праздничные дни офиса внутри периода пропускаются.') }}</p>
+<p class="muted small">{{ _('Отпуск начисляется помесячно за отработанные месяцы (от даты «Работает с» в карточке) в пределах календарного года, плюс перенос с прошлого года. Москва: (28 + доп. дни) / 12 в месяц — 2,33 или 2,58 при ненормированном дне; остаток 15 дней и больше считается полным месяцем. Дубай: до 6 месяцев — 0, в 6 месяцев — 12 дней, далее 2 в месяц до 24; после года — 2,5 в месяц (30 в год). Гонконг: (20 + доп. дни) / 12 в месяц, дни отпуска рабочие. «Положено» — перенос + начисление за весь год; «Взято» — V, «План» — PV и TD; «Остаток» = положено − взято − план; «Баланс на дату» — перенос + начислено до даты − взято до даты. В Москве и Дубае дни отпуска календарные. SK — 10 дней в календарном году, учебный отпуск — 0,83 дня за полный месяц работы в году (оба с 01.01 заново, считаются рабочие дни). «Итого» месяца — V, PV и TD. При отметке отпуска (V, PV, TD) праздничные дни офиса внутри периода пропускаются.') }}</p>
 
 <script type="application/json" id="hr-data">{{ data|tojson }}</script>
 <script>
@@ -169,7 +169,7 @@
     var days = [], dows = [], months = [];
     for (var i = 0; i < N; i++) { days.push(isoOf(t0 + i * DAY)); var dd = new Date(t0 + i * DAY); dows.push(dd.getUTCDay()); months.push(dd.getUTCMonth()); }
     var emps = {}; D.employees.forEach(function (e) { emps[e.id] = e; });
-    var NPRE = 9;                      // columns before the days: name, 4 counters, office, position, SK, study leave
+    var NPRE = 10;                     // columns before the days: name, 4 counters, balance, office, position, SK, study leave
     var lo = 0, hi = N - 1;            // days on screen (the period filter)
     var F = { all: true, emps: {}, only: false };
 
@@ -186,20 +186,31 @@
         var day = days[i], kind = m[day], cls = 'cell', text = '', we = dows[i] === 0 || dows[i] === 6;
         if (we) cls += ' weekend';
         if (day === D.today) cls += ' today';
-        if (kind) { cls += ' hk-' + kind; text = D.codes[kind]; if (nt[day]) cls += ' has-note'; }
+        if (kind) { cls += ' hk-' + kind; text = D.codes[kind]; if (nt[day]) cls += ' has-note'; if (e.vfrom && day < e.vfrom && (kind === 'vacation' || kind === 'pv' || kind === 'pvw')) cls += ' pre-contract'; }
         else if (hs[day] !== undefined) { cls += ' hk-holiday'; text = 'B'; }
-        return '<td class="' + cls + '" data-i="' + i + '">' + text + '</td>';
+        var tip = cls.indexOf('pre-contract') >= 0 ? ' title="' + esc(T('До договора от {d}: не списывается', { d: dmy(e.vfrom) })) + '"' : '';
+        return '<td class="' + cls + '" data-i="' + i + '"' + tip + '>' + text + '</td>';
     }
     function rowHtml(e) {
         var m = D.marks[e.id] || {}, hs = D.holidays[e.office] || {}, nt = D.notes[e.id] || {}, per = monthTotals(e);
         var c = D.counters[e.id] || { ent: 0, v: 0, pv: 0, td: 0, rest: 0, sk: 0, sk_limit: 0, sk_left: 0, sl_accr: 0, sl: 0, sl_left: 0, ys: '', ye: '', hire: false };
-        var period = T('Рабочий год {a} – {b}', { a: dmy(c.ys), b: dmy(c.ye) }) + (c.hire ? '' : ' · ' + T('нет даты приёма — календарный год'));
+        var period = c.mode && c.mode !== 'formula'
+            ? T('Календарный год {y}; перенос {c}; начисление {r} дн. в месяц стажа', { y: c.ys.slice(0, 4), c: fmt(c.carry), r: fmt(c.rate) })
+              + (c.mode === 'uae' ? ' · ' + T('Дубай: до 6 мес. — 0, в 6 мес. — 12, далее 2 в месяц до 24; после года — 2,5 в месяц') : '')
+              + (c.count === 'working' ? ' · ' + T('дни отпуска — рабочие') : '')
+              + (c.hire ? '' : ' · ' + T('нет даты приёма — полная годовая норма'))
+              + (c.vfrom ? ' · ' + T('отпуск считается с {d} (текущий договор)', { d: dmy(c.vfrom) }) : '')
+            : T('Рабочий год {a} – {b}', { a: dmy(c.ys), b: dmy(c.ye) }) + (c.hire ? '' : ' · ' + T('нет даты приёма — календарный год'));
+        var balTip = T('На {d}: перенос {c} + начислено {a} = {s}; взято V до этой даты {v}; баланс {b}', {
+            d: c.ref ? dmy(c.ref) : '', c: fmt(c.carry), a: fmt((c.acc || 0) - (c.carry || 0)), s: fmt(c.acc), v: fmt((c.acc || 0) - (c.bal || 0)), b: fmt(c.bal) })
+            + (c.months !== null && c.months !== undefined ? ' · ' + T('стаж {m} мес.', { m: c.months }) : '');
         var h = ['<tr data-emp="' + e.id + '" data-office="' + esc(e.office) + '" data-name="' + esc(e.name.toLowerCase()) + '">',
             '<td class="name-col" title="' + esc(e.job || '') + '">' + esc(e.name) + (e.hr ? ' <span class="hr-badge">HR</span>' : '') + '</td>',
             '<td class="c-ent" title="' + esc(period) + '">' + fmt(c.ent) + '</td>',
             '<td class="c-used" title="V">' + c.v + '</td>',
             '<td class="c-plan" title="PV ' + c.pv + ' · TD ' + c.td + '">' + (c.pv + c.td) + '</td>',
             '<td class="c-rest' + (c.rest < 0 ? ' neg' : '') + '" title="' + esc(period) + '">' + fmt(c.rest) + '</td>',
+            '<td class="c-bal' + (c.bal < 0 ? ' neg' : '') + '" title="' + esc(balTip) + '">' + fmt(c.bal) + '</td>',
             '<td class="c-info">' + esc(e.office + (e.dep ? ' · ' + e.dep : '')) + '</td>',
             '<td class="c-info c-pos">' + esc(e.job || '') + '</td>',
             '<td class="c-sk' + (c.sk_left < 0 ? ' neg' : '') + '" title="' + esc(T('SK (без больничного листа): использовано / в году')) + '">' + c.sk + ' / ' + fmt(c.sk_limit) + '</td>',
@@ -221,6 +232,7 @@
             '<th class="c-used" rowspan="2" title="V">' + T('Взято') + '</th>',
             '<th class="c-plan" rowspan="2" title="PV + TD">' + T('План') + '</th>',
             '<th class="c-rest" rowspan="2"><span>' + T('Остаток') + '</span><span class="asof" id="asof-txt">' + asofText() + '</span></th>',
+            '<th class="c-bal" rowspan="2" title="' + esc(T('Перенос + дни, начисленные за отработанные месяцы до даты, минус взятые (V) до этой даты')) + '"><span>' + T('Баланс') + '</span><span class="asof" id="bal-asof">' + T('на {date}', { date: dmy(D.asof || D.today) }) + '</span></th>',
             '<th class="c-info" rowspan="2">' + T('Офис · отдел') + '</th><th class="c-info c-pos" rowspan="2">' + T('Должность') + '</th>',
             '<th class="c-sk" rowspan="2" title="' + esc(T('SK (без больничного листа): использовано / в году')) + '">SK</th>',
             '<th class="c-sl" rowspan="2" title="' + esc(T('Учебный отпуск: остаток')) + '">' + T('Учебный') + '</th>'];
@@ -454,7 +466,7 @@
     asof.addEventListener('change', function () {
         post(D.urls.asof, { year: Y, value: asof.value }).then(function (res) {
             if (!res.ok) { say(res.error || 'Error', true); return; }
-            D.asof = asof.value; document.getElementById('asof-txt').textContent = asofText(); say(T('Сохранено.')); refreshCounters();
+            D.asof = asof.value; document.getElementById('asof-txt').textContent = asofText(); document.getElementById('bal-asof').textContent = T('на {date}', { date: dmy(D.asof || D.today) }); say(T('Сохранено.')); refreshCounters();
         });
     });
     // ---------------------------------------------------------------- "Сводка (Word)"
@@ -485,7 +497,7 @@
     document.getElementById('hr-search').addEventListener('input', applyFilter);
     function scrollToToday() {
         var th = table.querySelector('th.day.today'); if (!th) return;
-        var sticky = 0; ['name-col', 'c-ent', 'c-used', 'c-plan', 'c-rest'].forEach(function (c) { sticky += table.querySelector('th.' + c).offsetWidth; });
+        var sticky = 0; ['name-col', 'c-ent', 'c-used', 'c-plan', 'c-rest', 'c-bal'].forEach(function (c) { sticky += table.querySelector('th.' + c).offsetWidth; });
         wrap.scrollLeft = Math.max(0, th.offsetLeft - sticky - 20);
     }
     document.getElementById('hr-today').addEventListener('click', scrollToToday);
@@ -523,7 +535,7 @@
             var a = days.indexOf(f.day), b = f.to ? days.indexOf(f.to) : a; if (b < a) b = a;
             if (tr && a >= 0) {
                 var td = tr.querySelector('td.cell[data-i="' + a + '"]');
-                var sticky = 0; ['name-col', 'c-ent', 'c-used', 'c-plan', 'c-rest'].forEach(function (c) { sticky += table.querySelector('th.' + c).offsetWidth; });
+                var sticky = 0; ['name-col', 'c-ent', 'c-used', 'c-plan', 'c-rest', 'c-bal'].forEach(function (c) { sticky += table.querySelector('th.' + c).offsetWidth; });
                 if (td) wrap.scrollLeft = Math.max(0, td.offsetLeft - sticky - 20);
                 tr.scrollIntoView({ block: 'center' });
                 tr.classList.add('vr-flash');

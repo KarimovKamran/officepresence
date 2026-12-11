@@ -21,7 +21,7 @@ import ipaddress
 import re
 import time
 import uuid
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -37,6 +37,8 @@ def flatten(defn: dict) -> dict:
     qs = []
     for si, sec in enumerate(defn["sections"], 1):
         for qu in sec["questions"]:
+            if qu.get("people"):
+                qu["options"] = defn.get("people") or []        # a vote for a colleague: the options are the shared list of the people
             qu["num"], qu["section"] = len(qs) + 1, si
             qs.append(qu)
     defn["questions"] = qs
@@ -63,6 +65,8 @@ def check_def(defn: dict) -> None:
         if qu["type"] == "matrix":
             assert qu.get("rows") and qu.get("columns"), f"{qu['id']}: нет строк или столбцов"
             assert len({r["id"] for r in qu["rows"]}) == len(qu["rows"]), f"{qu['id']}: повтор строки"
+        if qu.get("pair"):
+            assert qu["type"] == "multi", f"{qu['id']}: пара — только у multi"
         if qu["type"] == "scale":
             assert len(qu.get("labels") or []) >= 2, f"{qu['id']}: нет подписей шкалы"
 
@@ -195,6 +199,16 @@ def summarize(defn: dict, rows: list[dict], tz: ZoneInfo) -> dict:
                 vals = [r["answers"][qid] for r in rows if isinstance(r["answers"].get(qid), int) and r["answers"][qid] in known]
                 item["n"] = len(vals)
                 item["bars"] = [{"label": o["label"], "tone": "n", "n": vals.count(i), "pct": _pct(vals.count(i), len(vals))} for i, o in opts(qu)]
+                if qu.get("people"):
+                    item["bars"] = _ranking(item["bars"])
+            elif kind == "multi" and qu.get("pair"):
+                byid = dict(opts(qu))
+                pairs = [tuple(sorted(r["answers"][qid])) for r in rows if isinstance(r["answers"].get(qid), list)
+                         and len(set(r["answers"][qid])) == 2 and all(v in byid for v in r["answers"][qid])]
+                item["n"] = len(pairs)
+                cnt = Counter(pairs)
+                item["bars"] = _ranking([{"label": " + ".join(sorted(byid[v]["label"] for v in p)), "tone": "n", "n": c, "pct": _pct(c, len(pairs))}
+                                         for p, c in cnt.items()])
             elif kind == "multi":
                 known = {i for i, _ in opts(qu)}
                 given = [
@@ -228,12 +242,26 @@ def summarize(defn: dict, rows: list[dict], tz: ZoneInfo) -> dict:
             sec_items.append(item)
             items[qid] = item
         sections.append({"title": sec["title"], "intro": sec.get("intro", ""), "n": si, "qs": sec_items})
+    winners = []                                          # a vote for colleagues: who leads in each nomination (a tie shows them all)
+    for it in items.values():
+        if it["q"].get("people"):
+            top = it["bars"][0]["n"] if it.get("bars") else 0
+            winners.append({"num": it["num"], "label": it["q"].get("short", it["q"]["text"]), "n": it["n"], "votes": top,
+                            "names": [b["label"] for b in it.get("bars", []) if top and b["n"] == top]})
     kpis = [
         {"num": it["num"], "label": it["q"].get("short", it["q"]["text"]), "avg": it["avg"], "max": it["max"], "n": it["n"]}
         for it in items.values() if it["kind"] == "scale"
     ]
-    return {"count": len(rows), "sections": sections, "kpis": kpis,
+    return {"count": len(rows), "sections": sections, "kpis": kpis, "winners": winners,
             "first": _local(rows[0]["at"], tz) if rows else "", "last": _local(rows[-1]["at"], tz) if rows else ""}
+
+
+def _ranking(bars: list[dict]) -> list[dict]:
+    """A vote for colleagues: only the ones who got votes, the most votes first (then by name); the leaders in gold."""
+    bars = sorted((b for b in bars if b["n"]), key=lambda b: (-b["n"], b["label"]))
+    for b in bars:
+        b["tone"] = "g" if b["n"] == bars[0]["n"] else "n"
+    return bars
 
 
 def _safe(s) -> str:
@@ -271,7 +299,7 @@ def columns(defn: dict) -> list[tuple[str, object]]:
                         o = byid[i]
                         t = r["comments"].get(qid + "_other") if o.get("other") else ""
                         out.append(o["label"] + (f": {t}" if t else ""))
-                return "; ".join(out)
+                return (" + " if qu.get("pair") else "; ").join(out)
             cols.append((head, f))
         elif kind == "matrix":
             for row in qu["rows"]:
@@ -345,6 +373,8 @@ def validate_answer(defn: dict, payload) -> tuple[dict | None, str, str]:
                 byid = dict(opts(qu))
                 if not isinstance(v, list) or not all(_int(i) and i in byid for i in v) or len(set(v)) != len(v):
                     return None, bad, qid
+                if qu.get("pair") and len(v) != 2:
+                    return None, f"В вопросе {n} выберите двух разных людей.", qid
                 if len(v) > 1 and any(byid[i].get("exclusive") for i in v):
                     return None, f"В вопросе {n} нельзя выбрать этот вариант вместе с другими.", qid
                 answers[qid] = sorted(v)
@@ -369,6 +399,8 @@ def validate_answer(defn: dict, payload) -> tuple[dict | None, str, str]:
                 t = ""                                            # the follow-up is for the other answer: drop what a robot sent
             if t:
                 comments[qid] = t
+    if len(answers) + len(comments) < int(defn.get("min_answers") or 0):
+        return None, "Выберите хотя бы одну номинацию." if any(qu.get("people") for qu in defn["questions"]) else "Ответьте хотя бы на один вопрос.", ""
     return {"answers": answers, "comments": comments, "general": ""}, "", ""
 
 

@@ -117,6 +117,7 @@ AUDIT_LABELS = {
     "late-reason-delete": "Причина опоздания удалена",
     "employee-add": "Сотрудник добавлен",
     "employee-edit": "Сотрудник изменён",
+    "employee-move": "Сотрудник перенесён (№ в списке)",
     "employee-delete": "Сотрудник удалён",
     "login-link": "Логин привязан",
     "login-unlink": "Логин отвязан",
@@ -167,6 +168,11 @@ class Employee:
     hr_only: bool = False  # visible only in the HR calendar: not in the assistants' pages, reports, public calendar or API
     vac_extra: float = 0.0  # extra vacation days a year (irregular working day etc.), see server/vacation.py
     vac_carry: float = 0.0  # vacation days carried over from earlier periods (opening balance)
+    vac_norm: Optional[float] = None  # the person's own vacation days a year (HR card); None = the office's norm + vac_extra
+    no_attendance: bool = False       # in the calendars (assistants', public, HR, day summary, API) but NOT in the attendance
+                                      # reports (weekly %, hours, start of work)
+    vac_from: Optional[date] = None   # start of the current contract (HR card): vacation accrues and is deducted from this day;
+                                      # marks before it stay in the calendar as a picture only. None = from start_date
 
 
 @dataclass
@@ -334,6 +340,12 @@ class AttendanceStore:
                 conn.execute("ALTER TABLE att_employees ADD COLUMN vac_extra REAL NOT NULL DEFAULT 0")
             if "vac_carry" not in cols:
                 conn.execute("ALTER TABLE att_employees ADD COLUMN vac_carry REAL NOT NULL DEFAULT 0")
+            if "vac_norm" not in cols:
+                conn.execute("ALTER TABLE att_employees ADD COLUMN vac_norm REAL")
+            if "vac_from" not in cols:
+                conn.execute("ALTER TABLE att_employees ADD COLUMN vac_from TEXT")
+            if "no_attendance" not in cols:
+                conn.execute("ALTER TABLE att_employees ADD COLUMN no_attendance INTEGER NOT NULL DEFAULT 0")
 
         # Makes "which logins are new?" cheap on a large heartbeat log. The table is created
         # by the listener/PresenceRepository; if it doesn't exist yet there is nothing to index.
@@ -443,6 +455,9 @@ class AttendanceStore:
             name_en=(row["name_en"] or "") if "name_en" in row.keys() else "",
             vac_extra=float(row["vac_extra"] or 0) if "vac_extra" in row.keys() else 0.0,
             vac_carry=float(row["vac_carry"] or 0) if "vac_carry" in row.keys() else 0.0,
+            vac_norm=(float(row["vac_norm"]) if row["vac_norm"] is not None else None) if "vac_norm" in row.keys() else None,
+            vac_from=date.fromisoformat(row["vac_from"]) if "vac_from" in row.keys() and row["vac_from"] else None,
+            no_attendance=bool(row["no_attendance"]) if "no_attendance" in row.keys() else False,
         )
 
     def list_employees(self, include_inactive: bool = False, include_hr_only: bool = False) -> list[Employee]:
@@ -502,6 +517,12 @@ class AttendanceStore:
             )
             return int(cur.lastrowid)
 
+    def set_order(self, employee_ids: list[int]) -> None:
+        """Write sort_order 1, 2, 3 … in the given order (one office: its whole list, hidden and HR-only people too)."""
+        with self._connect() as conn:
+            for n, eid in enumerate(employee_ids, start=1):
+                conn.execute("UPDATE att_employees SET sort_order = ? WHERE id = ?", (n, eid))
+
     def update_employee(
         self,
         employee_id: int,
@@ -516,6 +537,7 @@ class AttendanceStore:
         sort_order: Optional[int] = None,
         hr_only: Optional[bool] = None,
         name_en: Optional[str] = None,
+        no_attendance: Optional[bool] = None,
     ) -> None:
         full_name = " ".join((full_name or "").split())
         if not full_name:
@@ -548,6 +570,8 @@ class AttendanceStore:
                     employee_id,
                 ),
             )
+            if no_attendance is not None:
+                conn.execute("UPDATE att_employees SET no_attendance = ? WHERE id = ?", (1 if no_attendance else 0, employee_id))
 
     def seed_if_empty(self, seed_path: Path = SEED_PATH) -> int:
         """Loads the starter people list (from the original attendance PDF). Does nothing
@@ -1298,13 +1322,17 @@ class AttendanceStore:
 
     # ---- HR fields of the employee card
     def set_hr_fields(
-        self, employee_id: int, *, start_date: Optional[date], vac_extra: float, vac_carry: float, username: str = ""
+        self, employee_id: int, *, start_date: Optional[date], vac_extra: float, vac_carry: float, username: str = "",
+        vac_norm: object = ...,
+        vac_from: object = ...,
     ) -> None:
         """What HR keeps in the employee card: the hire date, extra vacation days a year (irregular working
         day etc.) and the days carried over from earlier periods."""
         for v in (vac_extra, vac_carry):
             if not (-365 <= float(v) <= 365):
                 raise ValueError("Некорректное количество дней.")
+        if vac_norm is not ... and vac_norm is not None and not (0 <= float(vac_norm) <= 365):
+            raise ValueError("Некорректное количество дней.")
         with self._connect() as conn:
             emp = conn.execute("SELECT full_name FROM att_employees WHERE id = ?", (employee_id,)).fetchone()
             if emp is None:
@@ -1313,10 +1341,18 @@ class AttendanceStore:
                 "UPDATE att_employees SET start_date = ?, vac_extra = ?, vac_carry = ? WHERE id = ?",
                 (start_date.isoformat() if start_date else None, round(float(vac_extra), 2), round(float(vac_carry), 2), employee_id),
             )
+            if vac_norm is not ...:
+                conn.execute("UPDATE att_employees SET vac_norm = ? WHERE id = ?",
+                             (round(float(vac_norm), 2) if vac_norm is not None else None, employee_id))
+            if vac_from is not ...:
+                conn.execute("UPDATE att_employees SET vac_from = ? WHERE id = ?",
+                             (vac_from.isoformat() if vac_from else None, employee_id))
             conn.execute(
                 "INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, ?, ?)",
                 (datetime.now(timezone.utc).isoformat(), username or "?", "hr-employee",
-                 f"{emp['full_name']}: с {start_date.isoformat() if start_date else '—'}, доп. дни {round(float(vac_extra), 2):g}, перенос {round(float(vac_carry), 2):g}"),
+                 f"{emp['full_name']}: с {start_date.isoformat() if start_date else '—'}, доп. дни {round(float(vac_extra), 2):g}, перенос {round(float(vac_carry), 2):g}"
+                 + ("" if vac_norm is ... else f", своя норма {'—' if vac_norm is None else f'{float(vac_norm):g}'}")
+                 + ("" if vac_from is ... else f", отпуск с {vac_from.isoformat() if vac_from else '—'}")),
             )
 
     def hr_bulk_set(self, entries: Iterable[tuple[int, date, str]], username: str = "", note: str = "") -> int:

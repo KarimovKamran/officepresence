@@ -10,17 +10,29 @@
 <form method="post" class="stack-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>{{ _('Работает с') }} <input type="date" name="start_date" value="{{ emp.start_date.isoformat() if emp.start_date else '' }}"></label>
-    <p class="muted small">{{ _('От этой даты считается рабочий год отпуска. Без даты считается календарный год. Дата же — «первый рабочий день» в отчётах посещаемости: более ранние дни в проценты не входят.') }}</p>
-    <label>{{ _('Дополнительные дни отпуска в год (ненормированный рабочий день и т. п.)') }} <input type="number" name="vac_extra" step="any" min="-365" max="365" value="{{ '%g' % emp.vac_extra }}"></label>
-    <label>{{ _('Перенос: дни, оставшиеся с прошлых периодов') }} <input type="number" name="vac_carry" step="any" min="-365" max="365" value="{{ '%g' % emp.vac_carry }}"></label>
+    <p class="muted small">{{ _('От этой даты считается стаж для начисления отпуска (по месяцам). Дата же — «первый рабочий день» в отчётах посещаемости: более ранние дни в проценты не входят.') }}</p>
+    <label>{{ _('Дополнительные дни отпуска в год (ненормированный рабочий день: 3; меньшая норма — отрицательное число)') }} <input type="number" name="vac_extra" step="any" min="-365" max="365" value="{{ '%g' % emp.vac_extra }}"></label>
+    <label>{{ _('Отпуск считается с (дата текущего договора)') }} <input type="date" name="vac_from" value="{{ emp.vac_from.isoformat() if emp.vac_from else '' }}"></label>
+    <p class="muted small">{{ _('Пусто — с даты «Работает с». Если заполнено: дни отпуска начисляются от этой даты, а отметки отпуска до неё остаются в календаре только как картинка (в HR-календаре — бледные) и не списываются. У ассистентов и в отчётах они выглядят как обычно.') }}</p>
+    <label>{{ _('Своя норма дней отпуска в год (пусто — норма офиса + доп. дни)') }} <input type="number" name="vac_norm" step="any" min="0" max="365" value="{{ ('%g' % emp.vac_norm) if emp.vac_norm is not none else '' }}"></label>
+    <label>{{ _('Перенос: дни, оставшиеся с прошлого года') }} <input type="number" name="vac_carry" step="any" min="-365" max="365" value="{{ '%g' % emp.vac_carry }}"></label>
     <button type="submit">{{ _('Сохранить') }}</button>
 </form>
 
 <h2>{{ _('Счётчики') }}</h2>
 <table class="data-table">
     <tbody>
+        {% if c.mode and c.mode != 'formula' %}
+        <tr><th>{{ _('Период') }}</th><td>{{ _('календарный год {y}', y=c.ys[:4]) }}{% if c.months is not none %} · {{ _('стаж на {d}: {m} мес.', d=(c.ref[8:10] ~ '.' ~ c.ref[5:7] ~ '.' ~ c.ref[:4]), m=c.months) }}{% else %} <span class="muted">({{ _('нет даты приёма — полная годовая норма') }})</span>{% endif %}</td></tr>
+        <tr><th>{{ _('Правило офиса') }}</th><td>{% if c.mode == 'uae' %}{{ _('Дубай: до 6 мес. стажа — 0; в 6 мес. — 12 дней; далее 2 в месяц до 24 за первый год; после года — {r} в месяц', r=('%g' % c.rate)) }}{% else %}{{ _('{r} дн. за месяц стажа (норма {n} в год / 12)', r=('%g' % c.rate), n=('%g' % c.norm)) }}{% if emp.vac_norm is not none %} · {{ _('своя норма сотрудника') }}{% endif %}{% endif %}{% if c.count == 'working' %} · {{ _('дни отпуска — рабочие') }}{% endif %}</td></tr>
+        <tr><th>{{ _('Перенос с прошлого года') }}</th><td>{{ '%g' % c.carry }}</td></tr>
+        <tr><th>{{ _('Положено за год') }}</th><td>{{ '%g' % c.ent }} <span class="muted">({{ _('перенос + начисление за весь год') }})</span></td></tr>
+        <tr><th>{{ _('Начислено на {d}', d=(c.ref[8:10] ~ '.' ~ c.ref[5:7] ~ '.' ~ c.ref[:4])) }}</th><td>{{ '%g' % c.acc }} <span class="muted">({{ _('перенос + начислено за отработанные месяцы') }})</span></td></tr>
+        <tr><th>{{ _('Баланс на {d}', d=(c.ref[8:10] ~ '.' ~ c.ref[5:7] ~ '.' ~ c.ref[:4])) }}</th><td class="{{ 'neg' if c.bal < 0 else '' }}"><b>{{ '%g' % c.bal }}</b> <span class="muted">({{ _('начислено минус взятые (V) до этой даты') }})</span></td></tr>
+        {% else %}
         <tr><th>{{ _('Рабочий год отпуска') }}</th><td>{{ c.ys[8:10] }}.{{ c.ys[5:7] }}.{{ c.ys[:4] }} – {{ c.ye[8:10] }}.{{ c.ye[5:7] }}.{{ c.ye[:4] }}{% if not c.hire %} <span class="muted">({{ _('нет даты приёма — календарный год') }})</span>{% endif %}</td></tr>
         <tr><th>{{ _('Положено') }}</th><td>{{ '%g' % c.ent }} <span class="muted">({{ _('формула офиса: {f}; норма {n}', f=rule.formula, n=('%g' % rule.days_per_year)) }})</span></td></tr>
+        {% endif %}
         <tr><th>{{ _('Взято (V)') }}</th><td>{{ c.v }}</td></tr>
         <tr><th>{{ _('Запланировано сотрудником (PV)') }}</th><td>{{ c.pv }}</td></tr>
         <tr><th>{{ _('На рассмотрении партнёров (TD)') }}</th><td>{{ c.td }}</td></tr>

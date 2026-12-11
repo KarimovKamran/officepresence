@@ -82,6 +82,7 @@ def compute_hours(
     if (end - start).days + 1 > MAX_DAYS:
         raise ValueError("Период не может быть длиннее года.")
     employees = [e for e in store.list_employees() if offices is None or e.office in offices]
+    employees = [e for e in employees if not getattr(e, "no_attendance", False)]  # «только в календарях»
     absences = store.get_absences(start, end)
     holidays = store.get_holidays(start, end)
     login_to_emp = store.login_map()

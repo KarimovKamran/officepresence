@@ -113,6 +113,110 @@ def _pct(attended: int, counted: int) -> Optional[float]:
     return None if counted == 0 else attended / counted
 
 
+class DayClassifier:
+    """The status and the worked hours of one employee on one day, for a window of days first_day..last_day — the ONE rule
+    shared by the weekly report and the monthly one (attendance_month.py), so the two can never disagree.
+    Loads the calendar marks, the office holidays and the heartbeats of the window once (one query each)."""
+
+    def __init__(
+        self,
+        store: AttendanceStore,
+        repository,
+        employees: list[Employee],
+        first_day: date,
+        last_day: date,
+        *,
+        interval_minutes: int,
+        pause_threshold_minutes: int,
+        office_day_min_hours: float,
+    ) -> None:
+        self.repository = repository
+        self.interval_minutes = interval_minutes
+        self.pause_threshold_minutes = pause_threshold_minutes
+        self.office_day_min_hours = office_day_min_hours
+        self.absences = store.get_absences(first_day, last_day)
+        self.holidays = store.get_holidays(first_day, last_day)
+        self._tz_cache: dict[str, ZoneInfo] = {}
+        login_to_emp = store.login_map()
+
+        # --- heartbeats for the whole window (office + known remote), one query each
+        window_from = datetime.combine(first_day - timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
+        window_to = datetime.combine(last_day + timedelta(days=2), datetime.min.time(), tzinfo=timezone.utc)
+        office_events = repository.get_events(window_from, window_to)
+        remote_events = repository.get_remote_events(window_from, window_to)
+
+        emp_by_id = {e.id: e for e in employees}
+        self.all_ts: dict[tuple[int, date], list[datetime]] = {}
+        self.office_ts: dict[tuple[int, date], list[datetime]] = {}
+        self.remote_ts: dict[tuple[int, date], list[datetime]] = {}
+
+        def bucket(events, *targets) -> None:
+            for evt in events:
+                emp_id = login_to_emp.get(((evt.domain or "").strip().lower(), (evt.user or "").strip().lower()))
+                if emp_id is None or emp_id not in emp_by_id:
+                    continue
+                local = evt.received_at_utc.astimezone(self.tz_for(emp_by_id[emp_id]))
+                day = local.date()
+                if day < first_day or day > last_day:
+                    continue
+                for target in targets:
+                    target.setdefault((emp_id, day), []).append(local)
+
+        bucket(office_events, self.all_ts, self.office_ts)
+        bucket(remote_events, self.all_ts, self.remote_ts)
+        self._total_cache: dict[tuple[int, date], float] = {}
+
+    def tz_for(self, emp: Employee) -> ZoneInfo:
+        if emp.office not in self._tz_cache:
+            self._tz_cache[emp.office] = ZoneInfo(self.repository.office_timezone(emp.office))
+        return self._tz_cache[emp.office]
+
+    def hours_of(self, timestamps: Optional[list[datetime]]) -> float:
+        if not timestamps:
+            return 0.0
+        sessions, _ = report.build_sessions(sorted(timestamps), self.interval_minutes, self.pause_threshold_minutes)
+        return sum((s.duration for s in sessions), timedelta()).total_seconds() / 3600
+
+    def total_hours(self, key: tuple[int, date]) -> float:
+        if key not in self._total_cache:
+            self._total_cache[key] = self.hours_of(self.all_ts.get(key))
+        return self._total_cache[key]
+
+    def hours_sum(self, emp: Employee, start: date, end: date) -> float:
+        """Real worked hours (office + remote, whatever the status says) of the working days Mon-Fri start..end: the same numbers
+        as in the "Часы" cells of the days, so the week column is exactly their sum."""
+        total, day = 0.0, start
+        while day <= end:
+            if day.weekday() < 5:
+                total += self.total_hours((emp.id, day))
+            day += timedelta(days=1)
+        return total
+
+    def cell(self, emp: Employee, day: date, today: date) -> DayCell:
+        key = (emp.id, day)
+        total = self.total_hours(key)
+        manual = self.absences.get(key)
+        if manual in ("office", "remote"):  # explicitly "he/she worked that day": beats a holiday
+            return DayCell(manual, total, True)
+        if (emp.office, day) in self.holidays:
+            return DayCell("holiday", total, False)
+        if manual:
+            return DayCell(manual, total, True)
+        if day > today or (emp.start_date and day < emp.start_date):
+            return DayCell(None, total, False)
+        office_h = self.hours_of(self.office_ts.get(key))
+        remote_h = self.hours_of(self.remote_ts.get(key))
+        if office_h >= self.office_day_min_hours:
+            return DayCell("office", total, False)
+        if remote_h > 0:
+            return DayCell("remote", total, False)
+        if office_h > 0:
+            return DayCell("office", total, False)
+        if emp.default_status == "office" and day.weekday() < 5:
+            return DayCell("office", total, False)
+        return DayCell(None, total, False)
+
+
 def compute_attendance(
     store: AttendanceStore,
     repository,
@@ -133,91 +237,16 @@ def compute_attendance(
     first_day = min(monday, month_start)
 
     employees = store.list_employees()
+    employees = [e for e in employees if not getattr(e, "no_attendance", False)]  # «только в календарях»
     if offices is not None:  # an office-limited assistant: only their offices' people
         employees = [e for e in employees if e.office in offices]
-    absences = store.get_absences(first_day, friday)
-    holidays = store.get_holidays(first_day, friday)
-    login_to_emp = store.login_map()
-
-    # --- heartbeats for the whole window (office + known remote), one query each
-    window_from = datetime.combine(first_day - timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
-    window_to = datetime.combine(friday + timedelta(days=2), datetime.min.time(), tzinfo=timezone.utc)
-    office_events = repository.get_events(window_from, window_to)
-    remote_events = repository.get_remote_events(window_from, window_to)
-
-    emp_by_id = {e.id: e for e in employees}
-    tz_cache: dict[str, ZoneInfo] = {}
-
-    def tz_for(emp: Employee) -> ZoneInfo:
-        if emp.office not in tz_cache:
-            tz_cache[emp.office] = ZoneInfo(repository.office_timezone(emp.office))
-        return tz_cache[emp.office]
-
-    all_ts: dict[tuple[int, date], list[datetime]] = {}
-    office_ts: dict[tuple[int, date], list[datetime]] = {}
-    remote_ts: dict[tuple[int, date], list[datetime]] = {}
-
-    def bucket(events, *targets) -> None:
-        for evt in events:
-            emp_id = login_to_emp.get(((evt.domain or "").strip().lower(), (evt.user or "").strip().lower()))
-            if emp_id is None or emp_id not in emp_by_id:
-                continue
-            local = evt.received_at_utc.astimezone(tz_for(emp_by_id[emp_id]))
-            day = local.date()
-            if day < first_day or day > friday:
-                continue
-            for target in targets:
-                target.setdefault((emp_id, day), []).append(local)
-
-    bucket(office_events, all_ts, office_ts)
-    bucket(remote_events, all_ts, remote_ts)
-
-    def hours_of(timestamps: Optional[list[datetime]]) -> float:
-        if not timestamps:
-            return 0.0
-        sessions, _ = report.build_sessions(sorted(timestamps), interval_minutes, pause_threshold_minutes)
-        return sum((s.duration for s in sessions), timedelta()).total_seconds() / 3600
-
-    total_cache: dict[tuple[int, date], float] = {}
-
-    def total_hours(key: tuple[int, date]) -> float:
-        if key not in total_cache:
-            total_cache[key] = hours_of(all_ts.get(key))
-        return total_cache[key]
-
-    def hours_sum(emp: Employee, start: date, end: date) -> float:
-        """Real worked hours (office + remote, whatever the status says) of the working days Mon-Fri start..end: the same numbers
-        as in the "Часы" cells of the days, so the week column is exactly their sum."""
-        total, day = 0.0, start
-        while day <= end:
-            if day.weekday() < 5:
-                total += total_hours((emp.id, day))
-            day += timedelta(days=1)
-        return total
-
-    def cell_for(emp: Employee, day: date, today: date) -> DayCell:
-        key = (emp.id, day)
-        total = total_hours(key)
-        manual = absences.get(key)
-        if manual in ("office", "remote"):  # explicitly "he/she worked that day": beats a holiday
-            return DayCell(manual, total, True)
-        if (emp.office, day) in holidays:
-            return DayCell("holiday", total, False)
-        if manual:
-            return DayCell(manual, total, True)
-        if day > today or (emp.start_date and day < emp.start_date):
-            return DayCell(None, total, False)
-        office_h = hours_of(office_ts.get(key))
-        remote_h = hours_of(remote_ts.get(key))
-        if office_h >= office_day_min_hours:
-            return DayCell("office", total, False)
-        if remote_h > 0:
-            return DayCell("remote", total, False)
-        if office_h > 0:
-            return DayCell("office", total, False)
-        if emp.default_status == "office" and day.weekday() < 5:
-            return DayCell("office", total, False)
-        return DayCell(None, total, False)
+    days = DayClassifier(
+        store, repository, employees, first_day, friday,
+        interval_minutes=interval_minutes, pause_threshold_minutes=pause_threshold_minutes,
+        office_day_min_hours=office_day_min_hours,
+    )
+    holidays = days.holidays
+    tz_for, cell_for, hours_sum = days.tz_for, days.cell, days.hours_sum
 
     def count(emp: Employee, start: date, end: date, today: date) -> Optional[float]:
         attended = counted = 0
