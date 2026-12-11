@@ -26,6 +26,20 @@
     </div>
 </div>
 
+<div class="pc-filter" id="pc-filter">
+    <details class="pc-dd" data-key="pos">
+        <summary>{{ _('Должность') }} <span class="pc-n"></span></summary>
+        <div class="pc-dd-body"><div class="pc-dd-list"></div><button type="button" class="pc-dd-clear link-btn">{{ _('Снять все') }}</button></div>
+    </details>
+    <details class="pc-dd" data-key="dep">
+        <summary>{{ _('Отдел') }} <span class="pc-n"></span></summary>
+        <div class="pc-dd-body"><div class="pc-dd-list"></div><button type="button" class="pc-dd-clear link-btn">{{ _('Снять все') }}</button></div>
+    </details>
+    <label class="pc-fav-only"><input type="checkbox" id="pc-fav-only"> <span class="pc-star on">★</span> {{ _('Только мои коллеги') }} <span class="pc-n" id="pc-fav-n"></span></label>
+    <button type="button" class="nav-btn" id="pc-reset" hidden>{{ _('Сбросить фильтр') }}</button>
+    <span class="muted small pc-hint">{{ _('☆ у имени — добавить коллегу в «мои коллеги» (например, команду проекта). Фильтр и список хранятся в этом браузере.') }}</span>
+</div>
+
 <div class="legend">
     {% for k, label in legend %}<span class="pal kind-{{ k }}">{{ label }}</span>{% endfor %}
     <span class="pal kind-holiday">{{ _('Праздник') }}</span>
@@ -68,7 +82,7 @@
         }
         return '<td class="' + cls + ' ro"' + (title ? ' title="' + esc(title) + '"' : '') + '>' + text + '</td>';
     }
-    var h = ['<thead><tr class="r-month"><th class="name-col" rowspan="2">' + T('Сотрудник') + '</th>'], s = 0;
+    var h = ['<thead><tr class="r-month"><th class="name-col" rowspan="2">' + T('Сотрудник') + '</th><th class="pos-col" rowspan="2">' + T('Должность') + '</th>'], s = 0;
     while (s < N) {
         var d = new Date(t0 + s * DAY), m = d.getUTCMonth(), y = d.getUTCFullYear(), e = s;
         while (e + 1 < N && new Date(t0 + (e + 1) * DAY).getUTCMonth() === m) e++;
@@ -79,15 +93,20 @@
     for (var j = 0; j < N; j++) h.push('<th class="day' + ((dows[j] === 0 || dows[j] === 6) ? ' weekend' : '') + (days[j] === D.today ? ' today' : '') + '" data-i="' + j + '">' + (+days[j].slice(8)) + '<br><span class="dow">' + DOW[dows[j]] + '</span></th>');
     h.push('</tr></thead><tbody>');
     D.holidayOffices.forEach(function (o) {
-        h.push('<tr class="holiday-row"><td class="name-col">' + esc(T('Праздники — {office}', { office: o })) + '</td>');
+        h.push('<tr class="holiday-row"><td class="name-col">' + esc(T('Праздники — {office}', { office: o })) + '</td><td class="pos-col"></td>');
         for (var a = 0; a < N; a++) h.push(cell(null, o, a));
         h.push('<td class="pad"></td></tr>');
     });
+    h.push('<tr class="overlap-row" id="pc-overlap"><td class="name-col" title="' + esc(T('Отпуск (в т. ч. планируемый), больничный / отсутствует, командировка')) + '">' + esc(T('Нет на месте (из показанных)')) + '</td><td class="pos-col"></td>');
+    for (var c = 0; c < N; c++) h.push('<td class="cell ro ov' + ((dows[c] === 0 || dows[c] === 6) ? ' weekend' : '') + (days[c] === D.today ? ' today' : '') + '"></td>');
+    h.push('<td class="pad"></td></tr>');
     var cur = null, curDep = null;
     D.employees.forEach(function (e) {
-        if (e.office !== cur) { cur = e.office; curDep = null; h.push('<tr class="office-row" data-office="' + esc(cur) + '"><td colspan="' + (N + 2) + '"><span class="office-label">' + esc(cur) + '</span></td></tr>'); }
-        if (e.dep !== curDep) { curDep = e.dep; h.push('<tr class="dep-row" data-office="' + esc(cur) + '" data-dep="' + esc(curDep) + '"><td colspan="' + (N + 2) + '"><span class="dep-label">' + esc(curDep || T('без отдела')) + '</span></td></tr>'); }
-        h.push('<tr data-office="' + esc(e.office) + '" data-dep="' + esc(e.dep) + '" data-name="' + esc(e.name.toLowerCase().replace(/ё/g, 'е')) + '"><td class="name-col">' + esc(e.name) + '</td>');
+        if (e.office !== cur) { cur = e.office; curDep = null; h.push('<tr class="office-row" data-office="' + esc(cur) + '"><td colspan="' + (N + 3) + '"><span class="office-label">' + esc(cur) + '</span></td></tr>'); }
+        if (e.dep !== curDep) { curDep = e.dep; h.push('<tr class="dep-row" data-office="' + esc(cur) + '" data-dep="' + esc(curDep) + '"><td colspan="' + (N + 3) + '"><span class="dep-label">' + esc(curDep || T('без отдела')) + '</span></td></tr>'); }
+        h.push('<tr data-id="' + e.id + '" data-office="' + esc(e.office) + '" data-dep="' + esc(e.dep) + '" data-pos="' + esc(e.pos) + '" data-name="' + esc(e.name.toLowerCase().replace(/ё/g, 'е')) + '">'
+            + '<td class="name-col"><span class="pc-star" data-id="' + e.id + '" role="button" tabindex="0" title="' + esc(T('Мои коллеги: добавить / убрать')) + '">☆</span>' + esc(e.name) + '</td>'
+            + '<td class="pos-col"' + (e.pos ? ' title="' + esc(e.pos) + '"' : '') + '>' + esc(e.pos) + '</td>');
         for (var b = 0; b < N; b++) h.push(cell(String(e.id), e.office, b));
         h.push('<td class="pad"></td></tr>');
     });
@@ -95,6 +114,8 @@
     table.innerHTML = h.join('');
 
     var nameW = table.querySelector('th.name-col').offsetWidth;
+    table.style.setProperty('--posl', nameW + 'px');
+    nameW += table.querySelector('th.pos-col').offsetWidth;   // дальше nameW — ширина обеих закреплённых колонок (имя + должность)
     table.style.setProperty('--namew', (nameW + 6) + 'px');
     function setPad() { table.style.setProperty('--pad', Math.max(0, wrap.clientWidth - nameW - 2) + 'px'); }
     setPad(); window.addEventListener('resize', setPad);
@@ -131,23 +152,77 @@
     scrollTo(startAt, false); syncMonth();
     window.addEventListener('pagehide', savePos);
 
-    // name search: any word order, "ё" = "е", part of a word is enough; keeps the text over the 5-minute reload
-    var search = document.getElementById('pc-search');
-    function applySearch() {
-        var words = search.value.trim().toLowerCase().replace(/ё/g, 'е').split(/\s+/).filter(Boolean), shown = {}, shownDep = {};
+    // фильтр: поиск по имени + должность + отдел + «мои коллеги»; всё в браузере, хранится в localStorage (переживает автообновление)
+    var search = document.getElementById('pc-search'), favOnly = document.getElementById('pc-fav-only'), resetBtn = document.getElementById('pc-reset');
+    var FKEY = 'pcal:filter', FAVKEY = 'pcal:fav';
+    function lsGet(k, def) { try { var v = JSON.parse(localStorage.getItem(k)); return v === null ? def : v; } catch (e) { return def; } }
+    function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+    var fav = {}; (lsGet(FAVKEY, []) || []).forEach(function (id) { fav[String(id)] = 1; });
+    var saved = lsGet(FKEY, {}) || {}, sel = { pos: {}, dep: {} };
+    var collator = new Intl.Collator('ru'), dds = {};
+    document.querySelectorAll('#pc-filter details.pc-dd').forEach(function (dd) {
+        var key = dd.dataset.key, cnt = {};
+        D.employees.forEach(function (e) { cnt[e[key]] = (cnt[e[key]] || 0) + 1; });
+        var vals = Object.keys(cnt).sort(function (x, y) { return (x === '') - (y === '') || collator.compare(x, y); });
+        (saved[key] || []).forEach(function (v) { if (v in cnt) sel[key][v] = 1; });
+        dd.querySelector('.pc-dd-list').innerHTML = vals.map(function (v) {
+            return '<label><input type="checkbox" value="' + esc(v) + '"' + (sel[key][v] ? ' checked' : '') + '> ' + esc(v || (key === 'dep' ? T('без отдела') : T('без должности'))) + ' <span class="muted">' + cnt[v] + '</span></label>';
+        }).join('');
+        dd.addEventListener('change', function (ev) { var cb = ev.target; if (cb.type !== 'checkbox') return; if (cb.checked) sel[key][cb.value] = 1; else delete sel[key][cb.value]; applyFilter(); });
+        dd.querySelector('.pc-dd-clear').addEventListener('click', function () { sel[key] = {}; dd.querySelectorAll('input').forEach(function (i) { i.checked = false; }); applyFilter(); });
+        dds[key] = dd;
+    });
+    document.addEventListener('click', function (ev) { Object.keys(dds).forEach(function (k) { if (dds[k].open && !dds[k].contains(ev.target)) dds[k].open = false; }); });
+    favOnly.checked = !!saved.fav;
+
+    var AWAY = { vacation: 1, vplan: 1, sick: 1, absent: 1, trip: 1 }, ovCells = Array.prototype.slice.call(document.querySelectorAll('#pc-overlap td.ov'));
+    function paintStars() {
+        table.querySelectorAll('.pc-star[data-id]').forEach(function (st) { var on = !!fav[st.dataset.id]; st.classList.toggle('on', on); st.textContent = on ? '★' : '☆'; });
+        document.getElementById('pc-fav-n').textContent = Object.keys(fav).length ? '(' + Object.keys(fav).length + ')' : '';
+    }
+    function applyFilter() {
+        var words = search.value.trim().toLowerCase().replace(/ё/g, 'е').split(/\s+/).filter(Boolean), shown = {}, shownDep = {}, people = [];
+        var anyPos = Object.keys(sel.pos).length > 0, anyDep = Object.keys(sel.dep).length > 0, onlyFav = favOnly.checked;
+        var active = words.length > 0 || anyPos || anyDep || onlyFav;
         table.querySelectorAll('tbody tr[data-name]').forEach(function (tr) {
-            var ok = words.every(function (w) { return tr.dataset.name.indexOf(w) >= 0; });
-            tr.hidden = !ok; if (ok) { shown[tr.dataset.office] = 1; shownDep[tr.dataset.office + '\u0001' + tr.dataset.dep] = 1; }
+            var ok = words.every(function (w) { return tr.dataset.name.indexOf(w) >= 0; })
+                && (!anyPos || sel.pos[tr.dataset.pos]) && (!anyDep || sel.dep[tr.dataset.dep]) && (!onlyFav || fav[tr.dataset.id]);
+            tr.hidden = !ok;
+            if (ok) { shown[tr.dataset.office] = 1; shownDep[tr.dataset.office + '\u0001' + tr.dataset.dep] = 1; people.push(tr.dataset.id); }
         });
-        table.querySelectorAll('tbody tr.dep-row').forEach(function (tr) { tr.hidden = words.length > 0 && !shownDep[tr.dataset.office + '\u0001' + tr.dataset.dep]; });
-        table.querySelectorAll('tbody tr.office-row').forEach(function (tr) { tr.hidden = words.length > 0 && !shown[tr.dataset.office]; });
+        table.querySelectorAll('tbody tr.dep-row').forEach(function (tr) { tr.hidden = active && !shownDep[tr.dataset.office + '\u0001' + tr.dataset.dep]; });
+        table.querySelectorAll('tbody tr.office-row').forEach(function (tr) { tr.hidden = active && !shown[tr.dataset.office]; });
+        // «Нет на месте (из показанных)»: сколько из оставшихся в фильтре отсутствует в этот день и кто
+        var names = {}; D.employees.forEach(function (e) { names[e.id] = e.name; });
+        ovCells.forEach(function (td, i) {
+            var who = [];
+            people.forEach(function (id) { var k = (D.marks[id] || {})[days[i]]; if (k && AWAY[k]) who.push(names[id] + ' — ' + D.labels[k]); });
+            td.textContent = who.length || '';
+            td.classList.toggle('ov-1', who.length === 1); td.classList.toggle('ov-2', who.length >= 2);
+            if (who.length) td.title = who.slice(0, 25).join('\n') + (who.length > 25 ? '\n… +' + (who.length - 25) : ''); else td.removeAttribute('title');
+        });
+        Object.keys(dds).forEach(function (k) { var n = Object.keys(sel[k]).length; dds[k].querySelector('.pc-n').textContent = n ? '(' + n + ')' : ''; dds[k].classList.toggle('on', n > 0); });
+        resetBtn.hidden = !active;
+        lsSet(FKEY, { pos: Object.keys(sel.pos), dep: Object.keys(sel.dep), fav: favOnly.checked });
         var u = new URL(window.location.href);
         if (search.value.trim()) u.searchParams.set('q', search.value.trim()); else u.searchParams.delete('q');
         history.replaceState(null, '', u);
     }
-    search.addEventListener('input', applySearch);
+    function toggleStar(st) {
+        var id = st.dataset.id; if (fav[id]) delete fav[id]; else fav[id] = 1;
+        lsSet(FAVKEY, Object.keys(fav).map(Number)); paintStars(); if (favOnly.checked) applyFilter();
+    }
+    // звёздочка — в ячейке имени; ловим раньше подсветки ряда (rowhl.js), чтобы клик по ней ряд не подсвечивал
+    table.addEventListener('click', function (ev) { var st = ev.target.closest('.pc-star[data-id]'); if (!st) return; ev.stopPropagation(); toggleStar(st); }, true);
+    table.addEventListener('keydown', function (ev) { var st = ev.target.closest('.pc-star[data-id]'); if (st && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); toggleStar(st); } });
+    favOnly.addEventListener('change', applyFilter);
+    resetBtn.addEventListener('click', function () {
+        search.value = ''; favOnly.checked = false; sel = { pos: {}, dep: {} };
+        document.querySelectorAll('#pc-filter .pc-dd input').forEach(function (i) { i.checked = false; }); applyFilter();
+    });
+    search.addEventListener('input', applyFilter);
     search.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') ev.preventDefault(); });
-    applySearch();
+    paintStars(); applyFilter();
     setTimeout(function () { savePos(); window.location.reload(); }, 300000);
 })();
 </script>

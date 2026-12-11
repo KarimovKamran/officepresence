@@ -699,3 +699,31 @@ td.cell.vr-flash-cell { outline: 2px solid #f0b400; outline-offset: -2px; animat
 .emp-move input[type=number].emp-pos-input { width: 3.4em; min-width: 0; padding: 3px 4px; font-size: 13px; text-align: right; margin-right: 2px; }
 .emp-move-default { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); border: 0; }
 .emp-move-hint { margin-top: 18px; }
+
+/* v5.45 публичный календарь: колонка «Должность», фильтр, «мои коллеги», ряд «Нет на месте (из показанных)» */
+table.cal .pos-col { position: sticky; left: var(--posl, 210px); background: #fff; text-align: left; padding: 0 8px; min-width: 170px; max-width: 170px; width: 170px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; z-index: 3; font-size: 11px; color: var(--ink-dim); }
+table.cal th.pos-col { background: var(--surface); top: 0; z-index: 4; font-size: 10px; font-weight: 500; letter-spacing: 0.2em; text-transform: uppercase; }
+table.cal tr.holiday-row .pos-col { background: #fff8e1; }
+table.cal tr.row-hl td.pos-col { background: #e3efd8; }
+.pc-star { display: inline-block; width: 16px; margin-right: 4px; color: #b9b4aa; cursor: pointer; font-size: 13px; text-align: center; }
+.pc-star:hover, .pc-star:focus { color: #d89a00; outline: none; }
+.pc-star.on { color: #e0a100; }
+.pc-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 10px; font-size: 13px; }
+.pc-dd { position: relative; }
+.pc-dd > summary { list-style: none; cursor: pointer; border: 1px solid var(--line-solid); padding: 6px 12px; background: #fff; user-select: none; }
+.pc-dd > summary::-webkit-details-marker { display: none; }
+.pc-dd > summary::after { content: " ▾"; color: var(--ink-dim); }
+.pc-dd.on > summary { border-color: var(--accent); background: #f1f7ea; }
+.pc-dd-body { position: absolute; z-index: 20; top: calc(100% + 2px); left: 0; background: #fff; border: 1px solid var(--line-solid);
+    box-shadow: 0 6px 22px rgba(0, 0, 0, .15); padding: 8px 10px; min-width: 240px; max-width: 360px; }
+.pc-dd-list { max-height: 320px; overflow: auto; }
+.pc-dd-list label { display: block; padding: 3px 0; white-space: nowrap; cursor: pointer; }
+.pc-dd-clear { margin-top: 6px; border: 0; background: none; padding: 0; color: var(--ink-dim); text-decoration: underline; cursor: pointer; font-size: 12px; }
+.pc-fav-only { cursor: pointer; user-select: none; }
+.pc-hint { flex-basis: 100%; }
+table.cal tr.overlap-row td.name-col, table.cal tr.overlap-row td.pos-col { background: #fdf3f1; font-weight: 600; font-size: 12px; }
+table.cal tr.overlap-row td.ov { font-weight: 600; }
+table.cal tr.overlap-row td.ov-1 { background: #fbe3dd; }
+table.cal tr.overlap-row td.ov-2 { background: #f3b8aa; }
+@media (max-width: 760px) { table.cal .pos-col { min-width: 110px; max-width: 110px; width: 110px; } }

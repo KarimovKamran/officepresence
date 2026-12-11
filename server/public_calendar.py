@@ -2,18 +2,23 @@
 /public/calendar — a read-only calendar that needs NO login (config "public_calendar").
 
 It shows a YEAR AHEAD (v5.44): from the first day of the previous month to the last day of the month a year from now
-(in December 2026: 1 November 2026 – 31 December 2027), for every employee, using the same marks
+(in December 2026: 1 November 2026 – 31 December 2027), for every employee (with the job title, v5.45), using the same marks
 the assistants make on the editable calendar (office, remote, vacation, business trip, new
 employee, office holidays) plus the informational ones (Обучение with its hours, Late arrival).
 
 Because anybody who can reach the web port can open it, it is deliberately thin:
   * GET only — nothing on it can change data, there is no form and no API behind it;
-  * no job titles, no logins, no hours worked, no reports;
+  * no logins, no hours worked, no reports (the job title IS shown since v5.45 — the "Должность" column and the filter by it;
+    the same titles are on the published team page anyway);
   * sick leave is health information, so by default it is shown as a neutral grey
     "Отсутствует" (config public_calendar.show_sick = true shows "Больничный");
   * the reason of a Late arrival is never sent;
   * "enabled": false switches the page off (404); "offices": [...] limits it to some offices.
 The real values for hidden items never leave the server (they are masked before the page is built).
+
+v5.45: a filter in the browser (nothing is sent to the server): by position, department and "my colleagues" (a star next to
+the name; the list is kept in the browser's localStorage), plus the row "Нет на месте (из показанных)" — how many of the people
+left by the filter are away that day (vacation, planned vacation, sick/absent, business trip) and who, to see overlaps at once.
 """
 from __future__ import annotations
 
@@ -94,7 +99,8 @@ def register_public_calendar(app, *, settings, repository, store) -> None:
 
         data = {
             "first": first.isoformat(), "last": last.isoformat(), "today": today.isoformat(),
-            "employees": [{"id": e.id, "name": e.full_name, "office": e.office, "dep": (e.dep or "").strip()} for e in people],
+            "employees": [{"id": e.id, "name": e.full_name, "office": e.office, "dep": (e.dep or "").strip(),
+                           "pos": " ".join((e.job_title or "").split())} for e in people],
             "holidayOffices": shown, "marks": marks, "late": late, "training": training, "holidays": holidays,
             "labels": labels, "short": _SHORT_EN if current_lang() == "en" else _SHORT,
         }
