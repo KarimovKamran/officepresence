@@ -5,7 +5,7 @@
 {% block content %}
 <div class="page-header">
     <h1>{{ _('Календарь отсутствий') }}</h1>
-    <p class="muted">{{ _('Только просмотр: текущий месяц и по месяцу назад и вперёд. Сегодняшний день — рядом с колонкой имён. Наведите курсор на ячейку, чтобы увидеть подробности (например, время обучения).') }}</p>
+    <p class="muted">{{ _('Только просмотр: прошлый месяц и год вперёд. Сегодняшний день — рядом с колонкой имён; листайте кнопками «месяц», списком месяцев или прокруткой. Наведите курсор на ячейку, чтобы увидеть подробности (например, время обучения).') }}</p>
 </div>
 
 <div class="cal-nav">
@@ -13,6 +13,7 @@
         <button type="button" class="nav-btn" data-shift="-1">{{ _('‹ месяц') }}</button>
         <button type="button" class="nav-btn nav-today" data-shift="today">{{ _('Сегодня') }}</button>
         <button type="button" class="nav-btn" data-shift="1">{{ _('месяц ›') }}</button>
+        <select id="pc-month" aria-label="{{ _('Перейти к месяцу') }}" title="{{ _('Перейти к месяцу') }}"></select>
     </div>
     <div class="cal-jump">
         <form method="get" action="{{ url_for('public_calendar') }}" class="inline-form">
@@ -109,11 +110,26 @@
         var last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
         scrollTo(idxOf(isoOf(Date.UTC(y, m, Math.min(day, last)))), true);
     }
+    // список месяцев: сразу к любому месяцу диапазона; при прокрутке показывает месяц, который сейчас слева
+    var monthSel = document.getElementById('pc-month'), monthStarts = [];
+    for (var k = 0; k < N; k++) if (k === 0 || days[k].slice(8) === '01') {
+        monthStarts.push(k);
+        var o = document.createElement('option'); o.value = k; o.textContent = MONTHS[+days[k].slice(5, 7) - 1] + ' ' + days[k].slice(0, 4); monthSel.appendChild(o);
+    }
+    monthSel.addEventListener('change', function () { scrollTo(+monthSel.value, true); });
+    function syncMonth() { var f = days[Math.min(N - 1, firstVisible())] || days[0], v = 0; monthStarts.forEach(function (k) { if (days[k] <= f) v = k; }); monthSel.value = v; }
+    var syncT = null; wrap.addEventListener('scroll', function () { clearTimeout(syncT); syncT = setTimeout(syncMonth, 120); });
     document.querySelector('.cal-nav').addEventListener('click', function (ev) {
         var b = ev.target.closest('button[data-shift]'); if (!b) return;
         if (b.dataset.shift === 'today') scrollTo(idxOf(D.today), true); else shift(+b.dataset.shift);
     });
-    scrollTo(idxOf(D.today), false);
+    // где стоял календарь — переживает автообновление (5 минут) и F5 в этой вкладке; новая вкладка открывается на сегодня
+    var POS = 'pcal:pos';
+    function savePos() { try { sessionStorage.setItem(POS, days[Math.min(N - 1, firstVisible())]); } catch (e) {} }
+    var startAt = idxOf(D.today);
+    try { var sp = sessionStorage.getItem(POS); if (sp && sp >= D.first && sp <= D.last) startAt = idxOf(sp); } catch (e) {}
+    scrollTo(startAt, false); syncMonth();
+    window.addEventListener('pagehide', savePos);
 
     // name search: any word order, "ё" = "е", part of a word is enough; keeps the text over the 5-minute reload
     var search = document.getElementById('pc-search');
@@ -132,7 +148,7 @@
     search.addEventListener('input', applySearch);
     search.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') ev.preventDefault(); });
     applySearch();
-    setTimeout(function () { window.location.reload(); }, 300000);
+    setTimeout(function () { savePos(); window.location.reload(); }, 300000);
 })();
 </script>
 <script src="{{ url_for('static', filename='rowhl.js') }}"></script>

@@ -1,7 +1,8 @@
 """
 /public/calendar — a read-only calendar that needs NO login (config "public_calendar").
 
-It shows the current month and one month either side, for every employee, using the same marks
+It shows a YEAR AHEAD (v5.44): from the first day of the previous month to the last day of the month a year from now
+(in December 2026: 1 November 2026 – 31 December 2027), for every employee, using the same marks
 the assistants make on the editable calendar (office, remote, vacation, business trip, new
 employee, office holidays) plus the informational ones (Обучение with its hours, Late arrival).
 
@@ -30,6 +31,17 @@ _SHORT = {"office": "О", "remote": "У", "vacation": "Отп", "vplan": "Отп
 _SHORT_EN = {"office": "Of", "remote": "R", "vacation": "Vac", "vplan": "Vac*", "sick": "S", "trip": "T", "new": "N", "absent": "Abs"}
 
 
+MONTHS_BACK = 1     # the page starts on the 1st of the previous month ...
+MONTHS_AHEAD = 12   # ... and ends on the last day of the month a year from now (vacation planning)
+
+
+def calendar_range(today: date) -> tuple[date, date]:
+    """First and last day shown: the 1st of the month MONTHS_BACK before today's, the last day of the month MONTHS_AHEAD after."""
+    m0 = today.year * 12 + today.month - 1
+    a, b = m0 - MONTHS_BACK, m0 + MONTHS_AHEAD + 1
+    return date(a // 12, a % 12 + 1, 1), date(b // 12, b % 12 + 1, 1) - timedelta(days=1)
+
+
 def register_public_calendar(app, *, settings, repository, store) -> None:
     cfg = settings.public_calendar or {"enabled": True, "show_sick": False, "offices": None}
     if not cfg["enabled"]:
@@ -46,10 +58,7 @@ def register_public_calendar(app, *, settings, repository, store) -> None:
     def public_calendar():
         labels = make_labels()
         today = datetime.now(tz).date()
-        first = date(today.year - 1, 12, 1) if today.month == 1 else date(today.year, today.month - 1, 1)
-        ny, nm = (today.year + 1, 1) if today.month == 12 else (today.year, today.month + 1)
-        nny, nnm = (ny + 1, 1) if nm == 12 else (ny, nm + 1)
-        last = date(nny, nnm, 1) - timedelta(days=1)  # last day of next month
+        first, last = calendar_range(today)
 
         names = repository.office_group_order()
         offices = [o for o in names if cfg["offices"] is None or o in cfg["offices"]]
