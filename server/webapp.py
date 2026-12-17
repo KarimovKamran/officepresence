@@ -4,6 +4,7 @@ The web dashboard: a small Flask app behind a login. Two kinds of accounts (conf
   admin      everything:
                /          "who's in the office right now" + today's hours so far
                /reports   generate any report for any period and download it immediately
+               /packets   one employee, any period: first (one-hour rule) and last packet of each day, .xlsx export
                plus the assistant pages below
   hr         ONLY the HR calendar (/hr, see server/hr_web.py): a year view that mirrors the HR
              "Vacation Calendar" Excel sheet. Admin can open it too.
@@ -672,6 +673,10 @@ def create_app(settings: Settings | None = None) -> Flask:
     team = TeamStore(settings.database_path)
     register_team_routes(app, settings=settings, repository=repository, store=store, team=team, login_required=login_required)
     register_public_team(app, settings=settings, store=store, team=team)
+
+    from server.packets_web import register_packets_routes  # noqa: E402
+
+    register_packets_routes(app, settings=settings, repository=repository, store=store, admin_required=admin_required)
 
     from server.surveys import register_survey_routes  # noqa: E402
 

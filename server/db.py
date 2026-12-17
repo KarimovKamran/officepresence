@@ -294,6 +294,38 @@ class PresenceRepository:
             )
         return events
 
+    def get_login_events(
+        self, logins: list[tuple[str, str]], from_utc_inclusive: datetime, to_utc_exclusive: datetime
+    ) -> list[tuple[PresenceEvent, str]]:
+        """All packets (office, remote and other) of the given logins [(domain, user), ...] in [from, to), oldest first,
+        each with its category ("office" / "remote" / "other"). Handover periods are skipped as everywhere else.
+        Used by the admin page «Первый и последний пакет» (server/packets_web.py)."""
+        wanted = {((d or "").strip().lower(), (u or "").strip().lower()) for d, u in logins if (u or "").strip()}
+        if not wanted:
+            return []
+        users = sorted({u for _, u in wanted})
+        marks = ",".join("?" * len(users))
+        with self._connect() as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                "SELECT id, received_at_utc, domain, user_name, host_name, source_ip FROM presence_events "
+                f"WHERE lower(user_name) IN ({marks}) AND received_at_utc >= ? AND received_at_utc < ? "
+                "ORDER BY received_at_utc",
+                (*users, from_utc_inclusive.isoformat(), to_utc_exclusive.isoformat()),
+            ).fetchall()
+        ignored = self._ignored()
+        out = []
+        for row in rows:
+            if ((row["domain"] or "").strip().lower(), (row["user_name"] or "").strip().lower()) not in wanted:
+                continue
+            when = _parse_utc(row["received_at_utc"])
+            if ignored and ignored(row["domain"], row["user_name"], row["host_name"], when):
+                continue
+            out.append((PresenceEvent(id=row["id"], received_at_utc=when, domain=row["domain"], user=row["user_name"],
+                                      host=row["host_name"], source_ip=row["source_ip"]),
+                        self._category_for(row["source_ip"], row["host_name"])))
+        return out
+
     def get_events(self, from_utc_inclusive: datetime, to_utc_exclusive: datetime) -> list[PresenceEvent]:
         """Events from office computers only (source IP inside a configured office_groups
         network) — this is what presence hours, the summary/periods sheets and the

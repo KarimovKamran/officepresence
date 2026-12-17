@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Первый и последний пакет') }} — OfficePresence{% endblock %}
+{% block container_class %}wide{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>{{ _('Первый и последний пакет') }}</h1>
+    <p class="muted">{{ _('Выберите сотрудника и период — по каждому дню будут первый и последний пакет. Первый пакет считается по правилу одного часа, как «Приход» в отчёте «Начало работы»: первый пакет, после которого в течение {w} мин пришло не меньше {n} пакетов, поэтому одиночный случайный пакет началом дня не считается. Учитываются пакеты всех логинов сотрудника: из офиса, с удалёнки и прочие. Время местное (по офису, откуда пришёл пакет). Страница доступна только администратору.', w=(data.window if data else 60), n=(data.min_packets if data else 3)) }}</p>
+</div>
+
+<form method="get" action="{{ url_for('packets_page') }}" class="report-form wide-form pk-form">
+    <label class="pk-emp">{{ _('Сотрудник') }}
+        <input type="search" id="pk-find" placeholder="{{ _('Поиск по ФИО…') }}" autocomplete="off">
+        <select name="emp" id="pk-emp" required>
+            <option value="">{{ _('— выберите —') }}</option>
+            <optgroup label="{{ _('Работают') }}">
+            {% for e in employees if e.active %}<option value="{{ e.id }}" {{ 'selected' if emp and e.id == emp.id else '' }}>{{ e.full_name }}{% if e.office %} · {{ e.office }}{% endif %}</option>{% endfor %}
+            </optgroup>
+            {% set gone = employees|rejectattr('active')|list %}
+            {% if gone %}<optgroup label="{{ _('Неактивные') }}">
+            {% for e in gone %}<option value="{{ e.id }}" {{ 'selected' if emp and e.id == emp.id else '' }}>{{ e.full_name }}{% if e.office %} · {{ e.office }}{% endif %}</option>{% endfor %}
+            </optgroup>{% endif %}
+        </select>
+    </label>
+    <label>{{ _('С') }} <input type="date" name="from" id="pk-from" value="{{ d_from }}" required></label>
+    <label>{{ _('По (включительно)') }} <input type="date" name="to" id="pk-to" value="{{ d_to }}" required></label>
+    <button type="submit">{{ _('Показать') }}</button>
+    {% if data %}<a class="btn-link" href="{{ url_for('packets_export', emp=emp.id, **{'from': d_from, 'to': d_to}) }}">{{ _('Выгрузить в Excel') }}</a>{% endif %}
+</form>
+<p class="pk-presets small">{% for label, a, b in presets %}<a href="#" data-from="{{ a.isoformat() }}" data-to="{{ b.isoformat() }}">{{ label }}</a>{% endfor %}</p>
+
+{% if error %}<div class="flash"><p>{{ error }}</p></div>{% endif %}
+
+{% if data %}
+<p class="muted small">
+    <b>{{ emp.full_name }}</b>{% if emp.office %} · {{ emp.office }}{% endif %} ·
+    {{ _('Логины:') }} {% if data.logins %}{% for d, u in data.logins %}{{ d ~ '\\' ~ u if d else u }}{{ ', ' if not loop.last }}{% endfor %}{% else %}<b>{{ _('не привязаны — пакетов не найти') }}</b>{% endif %} ·
+    {{ _('Дней с пакетами:') }} <b>{{ data.days_with_packets }}</b>, {{ _('с подтверждённым первым пакетом:') }} <b>{{ data.days_confirmed }}</b>
+</p>
+<table class="data-table pk-table">
+    <thead>
+        <tr>
+            <th>{{ _('Дата') }}</th>
+            <th>{{ _('Первый пакет') }}<br><span class="pk-sub">{{ _('правило часа') }}</span></th>
+            <th>{{ _('Последний пакет') }}</th>
+            <th>{{ _('Между первым и последним') }}</th>
+            <th>{{ _('Пакетов') }}</th>
+            <th>{{ _('Примечание') }}</th>
+        </tr>
+    </thead>
+    <tbody>
+    {% for d in data.days %}
+        <tr class="{{ 'pk-hol' if d.holiday is not none else ('pk-we' if d.weekend else ('pk-unc' if d.count and not d.first else '')) }}">
+            <td class="nowrap">{{ d.day.strftime('%d.%m.%Y') }} <span class="pk-dow">{{ dow[d.day.weekday()] }}</span></td>
+            <td class="nowrap">{% if d.first %}<b>{{ d.first.local.strftime('%H:%M:%S') }}</b><br><span class="pk-sub">{{ _(kinds[d.first.kind]) }}{% if d.first.office %} · {{ d.first.office }}{% endif %} · {{ d.first.host }}</span>{% else %}—{% endif %}</td>
+            <td class="nowrap">{% if d.last %}<b>{{ d.last.local.strftime('%H:%M:%S') }}</b><br><span class="pk-sub">{{ _(kinds[d.last.kind]) }}{% if d.last.office %} · {{ d.last.office }}{% endif %} · {{ d.last.host }}</span>{% else %}—{% endif %}</td>
+            <td class="nowrap">{{ hm(d.span_minutes) or '—' }}</td>
+            <td>{{ d.count or '—' }}</td>
+            <td class="pk-note">
+                {%- if d.holiday is not none %}{{ _('Праздник') }}{% if d.holiday %}: {{ d.holiday }}{% endif %}. {% endif -%}
+                {%- if d.count and not d.first %}{{ _('Только случайные пакеты — правило часа не выполнено') }}. {% endif -%}
+                {%- if d.raw_first %}{{ _('Самый первый пакет:') }} {{ d.raw_first.local.strftime('%H:%M:%S') }} ({{ _(kinds[d.raw_first.kind]) }}, {{ d.raw_first.host }}){% endif -%}
+                {%- if not d.count %}<span class="muted">{{ _('нет пакетов') }}</span>{% endif -%}
+            </td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% elif not emp %}
+<p class="muted">{{ _('Выберите сотрудника и нажмите «Показать».') }}</p>
+{% endif %}
+
+<script>
+(function () {
+    var find = document.getElementById('pk-find'), sel = document.getElementById('pk-emp');
+    find.addEventListener('input', function () {
+        var q = find.value.trim().toLowerCase(), first = null;
+        Array.prototype.forEach.call(sel.querySelectorAll('option[value]:not([value=""])'), function (o) {
+            var ok = !q || o.textContent.toLowerCase().indexOf(q) >= 0;
+            o.hidden = !ok;
+            if (ok && !first) first = o;
+        });
+        if (q && first && (sel.selectedIndex < 1 || sel.options[sel.selectedIndex].hidden)) sel.value = first.value;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.pk-presets a'), function (a) {
+        a.addEventListener('click', function (e) {
+            e.preventDefault();
+            document.getElementById('pk-from').value = a.dataset.from;
+            document.getElementById('pk-to').value = a.dataset.to;
+            if (sel.value) sel.form.submit();
+        });
+    });
+})();
+</script>
+{% endblock %}

@@ -727,3 +727,17 @@ table.cal tr.overlap-row td.ov { font-weight: 600; }
 table.cal tr.overlap-row td.ov-1 { background: #fbe3dd; }
 table.cal tr.overlap-row td.ov-2 { background: #f3b8aa; }
 @media (max-width: 760px) { table.cal .pos-col { min-width: 110px; max-width: 110px; width: 110px; } }
+
+/* v5.46 «Первый и последний пакет» (/packets, только admin) */
+.pk-form .pk-emp { min-width: 320px; }
+.pk-form .pk-emp input[type=search] { margin-bottom: 6px; }
+.pk-form .pk-emp select { min-width: 320px; }
+.pk-presets { margin: 6px 0 18px; display: flex; gap: 18px; flex-wrap: wrap; }
+.pk-presets a { color: var(--ink-dim); }
+.pk-table td { vertical-align: middle; }
+.pk-sub { font-size: 12px; color: var(--ink-dim); font-weight: 400; }
+.pk-dow { color: var(--ink-dim); font-size: 12px; margin-left: 4px; }
+.pk-note { font-size: 13px; color: var(--ink-dim); max-width: 380px; }
+.pk-table tr.pk-we td { background: #f2f2f2; }
+.pk-table tr.pk-hol td { background: #fbe5d6; }
+.pk-table tr.pk-unc td { background: #fff7d9; }
