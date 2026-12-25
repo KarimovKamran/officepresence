@@ -11,12 +11,17 @@ chosen on the page):
     Paralegals Schedule:            <- «Обучение»: "Name - from 10:00 till 14:00 at the university"
     Work from home:                 <- «Удалёнка» today (names)
     Planned vacation:               <- vacation periods that start after today (within planned_days_ahead)
-    Sick leave:                     <- names only (health data: no dates)
+    Sick leave:                     <- S and HR's SK (no sick note), names only (health data: no dates)
     Meetings:                       <- empty block (no source in the calendar)
     Public holidays:                <- today's holiday of the office
     Business trips:                 <- trip periods that include today
     Study leave:                    <- SL (HR status) periods that include today
+    In the office:                  <- «В офисе» put by hand today      } these blocks are printed
+    New employees:                  <- «Новый сотрудник» today          } only when there is somebody
+    Other marks:                    <- a kind this file does not know   } to list
 
+Every mark the assistants' calendar shows for today must be in the letter, whoever put it (an assistant, HR
+or the employee). The HR vacation write-off (WO) is not a calendar mark and is never listed.
 Only manual calendar marks are used (not the automatic "по пакетам" status). A person's period is shown
 whole, days separated only by weekends / the office's holidays are one period (as in the HR summary).
 Empty blocks are "-----------------". The .docx itself is made by hr_summary.make_docx.
@@ -34,6 +39,8 @@ MONTHS_EN = ("January", "February", "March", "April", "May", "June", "July", "Au
              "November", "December")
 OFFICE_EN = {"Москва": "Moscow", "Дубай": "Dubai", "Гонконг": "Hong Kong"}
 VACATION_KINDS = frozenset({"vacation", "pv", "pvw", "ul"})  # "sl" (study leave) has its own block
+SICK_KINDS = frozenset({"sick", "sk"})  # everybody but HR sees SK as a plain sick leave
+_LISTED_KINDS = VACATION_KINDS | SICK_KINDS | {"sl", "trip", "remote", "office", "new"}
 
 # ------------------------------------------------------------------ names in Latin letters
 _TR = {
@@ -87,7 +94,7 @@ def _period(a: date, b: date) -> str:
 def office_title(office: str, extra: Optional[dict] = None) -> str:
     if extra and office in extra:
         return extra[office]
-    return OFFICE_EN.get(office) or _cap(_translit_word(office))
+    return OFFICE_EN.get(office) or _cap(_translit_word(office)) or "No office"
 
 
 def _block(title: str, lines: Iterable[str]) -> list[str]:
@@ -127,7 +134,11 @@ def build_office_letter(store, office: str, today: date, cfg: dict) -> list[str]
     )
     trips = sorted((p for p in periods({"trip"}) if p[1] <= today <= p[2]), key=lambda p: (p[2], p[1], name[p[0]]))
     study = sorted((p for p in periods({"sl"}) if p[1] <= today <= p[2]), key=lambda p: (p[2], p[1], name[p[0]]))
-    on_day = lambda kind: sorted((i for i, m in marks.items() if m.get(today) == kind), key=lambda i: name[i])  # noqa: E731
+
+    def on_day(*kinds):
+        return sorted((i for i, m in marks.items() if m.get(today) in kinds), key=lambda i: name[i])
+
+    unknown = sorted((name[i], m[today]) for i, m in marks.items() if today in m and m[today] not in _LISTED_KINDS)
 
     late = store.get_late(today, today)
     late_lines = [
@@ -148,11 +159,18 @@ def build_office_letter(store, office: str, today: date, cfg: dict) -> list[str]
     out += _block("Paralegals Schedule", train_lines)
     out += _block("Work from home", (name[i] for i in on_day("remote")))
     out += _block("Planned vacation", (line(*p) for p in planned))
-    out += _block("Sick leave", (name[i] for i in on_day("sick")))
+    out += _block("Sick leave", (name[i] for i in on_day(*SICK_KINDS)))
     out += _block("Meetings", [])
     out += _block("Public holidays", (n or "Public holiday" for n in holiday_names.values()) if holiday_names else [])
     out += _block("Business trips", (line(*p) for p in trips))
     out += _block("Study leave", (line(*p) for p in study))
+    for title, lines in (
+        ("In the office", [name[i] for i in on_day("office")]),
+        ("New employees", [name[i] for i in on_day("new")]),
+        ("Other marks", [f"{n} - {kind}" for n, kind in unknown]),
+    ):
+        if lines:
+            out += _block(title, lines)
     return out
 
 

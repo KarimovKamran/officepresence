@@ -825,7 +825,11 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
     def calendar_summary_docx():
         mine = allowed_offices()
         office = request.args.get("office") or ""
-        offices = [office] if office in mine else mine  # a foreign office is ignored, never exposed
+        if office in mine:
+            offices = [office]
+        else:  # a foreign office is ignored, never exposed
+            # the page without an office filter also shows people whose office is not in config.json: list them too
+            offices = mine + list(dict.fromkeys(e.office for e in sorted_employees() if e.office not in mine))
         if not offices:
             abort(404)
         lines = daily_summary.build_lines(store, offices, summary_today_of, settings.daily_summary)
