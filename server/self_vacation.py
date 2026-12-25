@@ -185,7 +185,9 @@ def create_self_app(settings: Settings | None = None) -> Flask:
         today = today_for(emp)
         marks = own_marks(emp, today)
         hol = {emp.office: {d for (o, d) in store.get_holidays(date(today.year - 1, 1, 1), date(today.year + 2, 12, 31)) if o == emp.office}}
-        counters = compute_counters([emp], {(emp.id, d): k for d, k in marks.items()}, hol, rules, today)[emp.id]
+        # days HR wrote off only lower the numbers; they are not listed on the page
+        writeoffs = {(eid, d) for eid, d in store.hr_get_writeoffs(date(today.year - 1, 1, 1), date(today.year + 3, 12, 31)) if eid == emp.id}
+        counters = compute_counters([emp], {(emp.id, d): k for d, k in marks.items()}, hol, rules, today, writeoffs=writeoffs)[emp.id]
         # what to plan for next year: next year's days (by the rules, without carry) + what is left of this year
         rule = rules.for_office(emp.office)
         nxt = today.year + 1
@@ -193,6 +195,8 @@ def create_self_app(settings: Settings | None = None) -> Flask:
         working = rule.count == "working"
         planned_next = sum(1 for d, k in marks.items() if d.year == nxt and k in ("vacation", "pv", "pvw")
                            and (not working or (d.weekday() < 5 and d not in hol[emp.office])))
+        planned_next += sum(1 for _eid, d in writeoffs if d.year == nxt and marks.get(d) not in ("vacation", "pv", "pvw")
+                            and (not working or (d.weekday() < 5 and d not in hol[emp.office])))
         left_now = max(0.0, counters["rest"])
         plan = {"year": nxt, "next_days": round(next_days + 1e-9, 2), "carry": round(left_now + 1e-9, 2),
                 "total": round(next_days + left_now + 1e-9, 2), "planned": planned_next,

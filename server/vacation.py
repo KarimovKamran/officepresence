@@ -18,7 +18,9 @@ Without a hire date the person counts as employed for years (the full yearly rat
 Counted days: "calendar" (Москва, Дубай: weekends inside a vacation count) or "working" (Гонконг: only Mon-Fri that are
 not the office's holidays).
 Counters: ent = carry + earned in the whole year ("Положено за год"); acc = carry + earned up to the date (today, or the
-"as of" date) ("Накоплено"); bal = acc - V up to that date ("Баланс на дату"); rest = ent - V - PV - TD ("Остаток").
+"as of" date) ("Накоплено"); bal = acc - V - WO up to that date ("Баланс на дату"); rest = ent - V - WO - PV - TD ("Остаток").
+WO = days HR wrote off ("Списание отпуска", AttendanceStore.hr_get_writeoffs): counted like V (same calendar / working-day rule,
+same contract date), except a day that also carries V, PV or TD: one day is never deducted twice.
 
 Vacation, "formula" model (V / PV / TD marks)
 ---------------------------------------------
@@ -378,8 +380,10 @@ def compute_counters(
     today: date,
     asof: Optional[date] = None,
     year: Optional[int] = None,
+    writeoffs: Iterable = (),
 ) -> dict[int, dict]:
     """employee_id -> counters. `marks`: {(employee_id, day): raw kind}; `holidays`: {office: {day, ...}}.
+    `writeoffs`: {(employee_id, day)} of the written-off vacation days.
     `asof` (None = today with every planned mark counted): see the module docstring. `year`: the calendar
     year on screen — when it is not the current one and no date is given, December 31 of it is the reference."""
     if asof is not None:
@@ -391,6 +395,9 @@ def compute_counters(
     by_emp: dict[int, dict[date, str]] = {}
     for (eid, d), kind in marks.items():
         by_emp.setdefault(eid, {})[d] = kind
+    wo_by_emp: dict[int, list[date]] = {}
+    for eid, d in writeoffs:
+        wo_by_emp.setdefault(eid, []).append(d)
     out: dict[int, dict] = {}
     for e in employees:
         rule = rules.for_office(e.office)
@@ -419,6 +426,14 @@ def compute_counters(
                     pv += 1
                 elif kind == "pvw":
                     td += 1
+        wo = wo_to_ref = 0
+        for d in wo_by_emp.get(e.id, ()):
+            if not ys <= d <= limit or m.get(d) in ("vacation", "pv", "pvw"):
+                continue
+            if (working and not _working(d, hol)) or (vfrom is not None and d < vfrom):
+                continue
+            wo += 1
+            wo_to_ref += d <= ref
         carry = float(getattr(e, "vac_carry", 0) or 0)
         if accruing:
             acc = accrual(rule, e, ref.year, ref)
@@ -437,10 +452,10 @@ def compute_counters(
         accrued = rules.study_per_month * min(12, full_months(first, min(ref, cy1)))
         out[e.id] = {
             "ys": ys.isoformat(), "ye": ye.isoformat(), "hire": bool(e.start_date and rule.year_start == "hire"),
-            "ent": _fmt(ent), "v": v, "pv": pv, "td": td,
-            "rest": _fmt(ent - v - pv - td),
+            "ent": _fmt(ent), "v": v, "wo": wo, "pv": pv, "td": td,
+            "rest": _fmt(ent - v - wo - pv - td),
             "mode": rule.accrual, "count": rule.count, "vfrom": vfrom.isoformat() if vfrom else None, "carry": _fmt(carry), "ref": ref.isoformat(),
-            "acc": _fmt(acc_to_date), "bal": _fmt(acc_to_date - v_to_ref), "months": months,
+            "acc": _fmt(acc_to_date), "bal": _fmt(acc_to_date - v_to_ref - wo_to_ref), "v_ref": v_to_ref, "wo_ref": wo_to_ref, "months": months,
             "rate": _fmt(rate) if rate is not None else None, "norm": _fmt(rate * 12) if rate is not None else None,
             "sk": sk, "sk_limit": _fmt(rules.sk_days), "sk_left": _fmt(rules.sk_days - sk),
             "sl_accr": _fmt(accrued), "sl": sl, "sl_left": _fmt(accrued - sl),

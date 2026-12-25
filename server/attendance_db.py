@@ -43,6 +43,13 @@ KINDS = ("office", "remote", "vacation", "sick", "trip", "new")
 HR_KINDS = ("pv", "pvw", "sl", "ul")
 PLAN_KINDS = ("pv", "pvw")          # the assistants' / public calendar shows them as a separate "planned" mark
 SK_KIND = "sk"
+# "Списание отпуска": days HR takes off the vacation balance without any absence. NOT a kind of att_absences: it lives in its own
+# table (att_hr_writeoff) that only the HR calendar, its exports and the vacation counters read, so no other calendar, report or
+# API can see it, and it may stand on a day next to somebody's Remote / Office mark.
+WRITEOFF = "writeoff"
+WRITEOFF_CODE = "WO"
+WRITEOFF_LABEL = "Списание отпуска"
+VACATION_MARKS = ("vacation", "pv", "pvw")   # such a day is already taken off the balance: no write-off on top of it
 # What the HR calendar can set, in palette order (V S RW BT are the shared statuses).
 HR_PALETTE = ("vacation", "pv", "pvw", "sl", "ul", "sick", "sk", "remote", "trip")
 HR_CODES = {"vacation": "V", "pv": "PV", "pvw": "TD", "sl": "SL", "ul": "UL", "sick": "S", "sk": "SK", "remote": "RW", "trip": "BT"}
@@ -129,6 +136,8 @@ AUDIT_LABELS = {
     "hr-balance": "Остаток отпуска (HR)",
     "hr-import": "Импорт из Excel (HR)",
     "hr-summary": "Сводка отпусков (HR)",
+    "hr-writeoff": "Списание отпуска (HR)",
+    "hr-writeoff-clear": "Списание отпуска снято (HR)",
     "hr-note": "Примечание (HR)",
     "hr-note-clear": "Примечание удалено (HR)",
     "hr-employee": "Данные отпуска сотрудника (HR)",
@@ -293,6 +302,14 @@ class AttendanceStore:
                     updated_at  TEXT    NOT NULL,
                     PRIMARY KEY (employee_id, day)
                 );
+                -- HR calendar: vacation days written off ("Списание отпуска"). Affects the vacation balance and nothing else.
+                CREATE TABLE IF NOT EXISTS att_hr_writeoff (
+                    employee_id INTEGER NOT NULL REFERENCES att_employees(id),
+                    day         TEXT    NOT NULL,
+                    updated_by  TEXT    NOT NULL DEFAULT '',
+                    updated_at  TEXT    NOT NULL,
+                    PRIMARY KEY (employee_id, day)
+                );
                 CREATE TABLE IF NOT EXISTS att_audit (
                     id       INTEGER PRIMARY KEY AUTOINCREMENT,
                     at_utc   TEXT NOT NULL,
@@ -311,7 +328,8 @@ class AttendanceStore:
                     created_at  TEXT    NOT NULL,
                     actor       TEXT    NOT NULL DEFAULT '',
                     seen_by     TEXT,
-                    seen_at     TEXT
+                    seen_at     TEXT,
+                    day_list    TEXT                        -- the exact days, comma separated (NULL: recorded before v5.47)
                 );
                 CREATE INDEX IF NOT EXISTS ix_att_vac_requests_seen ON att_vac_requests (seen_at);
                 -- "The computer was handed over to a colleague": the packets of the employee's logins in these days
@@ -347,6 +365,9 @@ class AttendanceStore:
                 conn.execute("ALTER TABLE att_employees ADD COLUMN vac_from TEXT")
             if "no_attendance" not in cols:
                 conn.execute("ALTER TABLE att_employees ADD COLUMN no_attendance INTEGER NOT NULL DEFAULT 0")
+
+            if "day_list" not in {r["name"] for r in conn.execute("PRAGMA table_info(att_vac_requests)")}:
+                conn.execute("ALTER TABLE att_vac_requests ADD COLUMN day_list TEXT")
 
         # Makes "which logins are new?" cheap on a large heartbeat log. The table is created
         # by the listener/PresenceRepository; if it doesn't exist yet there is nothing to index.
@@ -649,6 +670,7 @@ class AttendanceStore:
             counts["logins"] = len(logins)
             conn.execute("DELETE FROM att_hr_balance WHERE employee_id = ?", (employee_id,))
             conn.execute("DELETE FROM att_hr_notes WHERE employee_id = ?", (employee_id,))
+            conn.execute("DELETE FROM att_hr_writeoff WHERE employee_id = ?", (employee_id,))
             conn.execute("DELETE FROM att_handover WHERE employee_id = ?", (employee_id,))
             conn.execute("DELETE FROM att_employees WHERE id = ?", (employee_id,))
         return counts
@@ -807,7 +829,8 @@ class AttendanceStore:
         day HR has marked pv/pvw/sl/ul (they already look like vacation to the assistant) — and the assistant's
         "sick" does not replace HR's SK (it looks like "sick" to them already).
         hr=True (the HR calendar): HR_PALETTE kinds; "clear" removes only the statuses HR can see
-        (an assistant's "office"/"new" marks stay)."""
+        (an assistant's "office"/"new" marks stay) together with the write-off; a vacation mark (V, PV, TD) replaces
+        the write-off of the day."""
         if kind is not None and kind not in (HR_PALETTE if hr else KINDS):
             raise ValueError("Неизвестный тип отметки.")
         if end < start:
@@ -831,10 +854,16 @@ class AttendanceStore:
                             % ",".join("?" * len(HR_PALETTE)),
                             (employee_id, day, *HR_PALETTE),
                         )
+                        conn.execute("DELETE FROM att_hr_writeoff WHERE employee_id = ? AND day = ?", (employee_id, day))
                         conn.execute("DELETE FROM att_hr_notes WHERE employee_id = ? AND day = ?", (employee_id, day))
                     else:
                         conn.execute("DELETE FROM att_absences WHERE employee_id = ? AND day = ?", (employee_id, day))
-                        conn.execute("DELETE FROM att_hr_notes WHERE employee_id = ? AND day = ?", (employee_id, day))
+                        # the note of a day HR has written off stays: the assistant does not see either of them
+                        conn.execute(
+                            "DELETE FROM att_hr_notes WHERE employee_id = ? AND day = ? AND NOT EXISTS "
+                            "(SELECT 1 FROM att_hr_writeoff w WHERE w.employee_id = att_hr_notes.employee_id AND w.day = att_hr_notes.day)",
+                            (employee_id, day),
+                        )
                 else:
                     if kind == "vacation" and not hr:
                         cur = conn.execute(
@@ -853,6 +882,8 @@ class AttendanceStore:
                         "VALUES (?, ?, ?, ?, ?)",
                         (employee_id, day, kind, username, now),
                     )
+                    if hr and kind in VACATION_MARKS:
+                        conn.execute("DELETE FROM att_hr_writeoff WHERE employee_id = ? AND day = ?", (employee_id, day))
             conn.execute(
                 "INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, ?, ?)",
                 (
@@ -863,6 +894,65 @@ class AttendanceStore:
                 ),
             )
         return days
+
+    # ------------------------------------------------------------------ vacation write-off (HR only)
+    def hr_get_writeoffs(self, start: date, end: date) -> set[tuple[int, date]]:
+        """{(employee_id, day)} of the written-off vacation days. Only for the HR calendar and the vacation counters."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT employee_id, day FROM att_hr_writeoff WHERE day >= ? AND day <= ?", (start.isoformat(), end.isoformat())
+            ).fetchall()
+        return {(r["employee_id"], date.fromisoformat(r["day"])) for r in rows}
+
+    def hr_set_writeoff(
+        self, employee_id: int, start: date, end: date, on: bool, username: str = "", *, skip_days: Optional[set] = None,
+    ) -> tuple[list[date], int]:
+        """Writes the days start..end off the vacation balance, or takes the write-off back (on=False). No other mark is
+        touched. Days that already carry a vacation mark (V, PV, TD) are left out: they are deducted anyway.
+        Returns (days changed, days left out because of a vacation mark)."""
+        if end < start:
+            start, end = end, start
+        n = (end - start).days + 1
+        if n > _MAX_RANGE_DAYS:
+            raise ValueError(f"Слишком длинный период (максимум {_MAX_RANGE_DAYS} дней).")
+        now = datetime.now(timezone.utc).isoformat()
+        span = (employee_id, start.isoformat(), end.isoformat())
+        with self._connect() as conn:
+            emp = conn.execute("SELECT full_name FROM att_employees WHERE id = ?", (employee_id,)).fetchone()
+            if emp is None:
+                raise ValueError("Сотрудник не найден.")
+            kinds = {r["day"]: r["kind"] for r in conn.execute(
+                "SELECT day, kind FROM att_absences WHERE employee_id = ? AND day >= ? AND day <= ?", span)}
+            before = {r["day"] for r in conn.execute(
+                "SELECT day FROM att_hr_writeoff WHERE employee_id = ? AND day >= ? AND day <= ?", span)}
+            changed: list[date] = []
+            taken = 0
+            for i in range(n):
+                d = start + timedelta(days=i)
+                iso = d.isoformat()
+                if not on:
+                    if iso in before:
+                        conn.execute("DELETE FROM att_hr_writeoff WHERE employee_id = ? AND day = ?", (employee_id, iso))
+                        if kinds.get(iso) not in HR_PALETTE:      # the note belonged to the write-off alone
+                            conn.execute("DELETE FROM att_hr_notes WHERE employee_id = ? AND day = ?", (employee_id, iso))
+                        changed.append(d)
+                elif skip_days and d in skip_days:
+                    continue
+                elif kinds.get(iso) in VACATION_MARKS:
+                    taken += 1
+                elif iso not in before:
+                    conn.execute(
+                        "INSERT INTO att_hr_writeoff (employee_id, day, updated_by, updated_at) VALUES (?, ?, ?, ?)",
+                        (employee_id, iso, username, now),
+                    )
+                    changed.append(d)
+            if changed:
+                conn.execute(
+                    "INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, ?, ?)",
+                    (now, username or "?", "hr-writeoff" if on else "hr-writeoff-clear",
+                     f"{emp['full_name']}: {changed[0].isoformat()}..{changed[-1].isoformat()}, дней: {len(changed)}"),
+                )
+        return changed, taken
 
     # ------------------------------------------------------------------ self-service vacation planning (server/self_vacation.py)
     def logins_from_ip(self, source_ip: str, since_utc: datetime) -> list[tuple[str, str, str, datetime]]:
@@ -907,9 +997,10 @@ class AttendanceStore:
                     blocked += 1
             if added:
                 conn.execute(
-                    "INSERT INTO att_vac_requests (employee_id, kind, start_day, end_day, days, created_at, actor) "
-                    "VALUES (?, 'plan', ?, ?, ?, ?, ?)",
-                    (employee_id, min(added_days).isoformat(), max(added_days).isoformat(), added, now, username),
+                    "INSERT INTO att_vac_requests (employee_id, kind, start_day, end_day, days, created_at, actor, day_list) "
+                    "VALUES (?, 'plan', ?, ?, ?, ?, ?, ?)",
+                    (employee_id, min(added_days).isoformat(), max(added_days).isoformat(), added, now, username,
+                     ",".join(d.isoformat() for d in sorted(added_days))),
                 )
                 conn.execute(
                     "INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, 'self-plan', ?)",
@@ -974,9 +1065,10 @@ class AttendanceStore:
                     removed_days.append(d)
             if removed:
                 conn.execute(
-                    "INSERT INTO att_vac_requests (employee_id, kind, start_day, end_day, days, created_at, actor) "
-                    "VALUES (?, 'cancel', ?, ?, ?, ?, ?)",
-                    (employee_id, min(removed_days).isoformat(), max(removed_days).isoformat(), removed, now, username),
+                    "INSERT INTO att_vac_requests (employee_id, kind, start_day, end_day, days, created_at, actor, day_list) "
+                    "VALUES (?, 'cancel', ?, ?, ?, ?, ?, ?)",
+                    (employee_id, min(removed_days).isoformat(), max(removed_days).isoformat(), removed, now, username,
+                     ",".join(d.isoformat() for d in sorted(removed_days))),
                 )
                 conn.execute(
                     "INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, 'self-plan-clear', ?)",
@@ -1007,6 +1099,50 @@ class AttendanceStore:
             }
             for r in rows
         ]
+
+    _SELF_AUDIT = re.compile(r"^(?P<name>.*): (?P<a>\d{4}-\d\d-\d\d)\.\.(?P<b>\d{4}-\d\d-\d\d), дней: (?P<n>\d+)")
+
+    def vac_requests_history(self) -> list[dict]:
+        """Everything employees ever did on the self-service vacation page, the newest first: seen and unseen requests, people
+        who are inactive or deleted by now included. What happened before att_vac_requests existed is taken from the audit log.
+        "day_list" is None when the exact days were not recorded (then only start, end and the number of days are known)."""
+        with self._connect() as conn:
+            reqs = conn.execute("SELECT * FROM att_vac_requests").fetchall()
+            log = conn.execute(
+                "SELECT at_utc, username, action, details FROM att_audit WHERE action IN ('self-plan', 'self-plan-clear')").fetchall()
+        logins = self.login_map()
+        by_id = {e.id: e for e in self.list_employees(include_inactive=True, include_hr_only=True)}
+        by_name: dict[str, list[int]] = {}
+        for e in by_id.values():
+            by_name.setdefault(_norm(e.full_name), []).append(e.id)
+        # a request and its audit line are written together with the same time and author
+        audit = {(r["at_utc"], r["username"]): (r, m) for r in log if (m := self._SELF_AUDIT.match(r["details"]))}
+        out = []
+        for r in reqs:
+            _row, m = audit.pop((r["created_at"], r["actor"]), (None, None))
+            out.append({
+                "employee_id": r["employee_id"], "name": m["name"] if m else "", "kind": r["kind"],
+                "start": date.fromisoformat(r["start_day"]), "end": date.fromisoformat(r["end_day"]), "days": r["days"],
+                "day_list": [date.fromisoformat(x) for x in r["day_list"].split(",")] if r["day_list"] else None,
+                "created_at": datetime.fromisoformat(r["created_at"]), "seen_by": r["seen_by"],
+                "seen_at": datetime.fromisoformat(r["seen_at"]) if r["seen_at"] else None, "tracked": True,
+            })
+        for (at, actor), (r, m) in audit.items():
+            domain, _, user = actor.removeprefix("self:").rpartition("\\")
+            eid = logins.get((_norm(domain), _norm(user)))
+            same = by_name.get(_norm(m["name"]), [])
+            if eid is None and len(same) == 1:
+                eid = same[0]
+            out.append({
+                "employee_id": eid, "name": m["name"], "kind": "plan" if r["action"] == "self-plan" else "cancel",
+                "start": date.fromisoformat(m["a"]), "end": date.fromisoformat(m["b"]), "days": int(m["n"]), "day_list": None,
+                "created_at": datetime.fromisoformat(at), "seen_by": None, "seen_at": None, "tracked": False,
+            })
+        for x in out:
+            x["employee"] = by_id.get(x["employee_id"])
+            x["name"] = x["employee"].full_name if x["employee"] else x["name"]
+        out.sort(key=lambda x: x["created_at"], reverse=True)
+        return out
 
     def vac_requests_unseen_count(self) -> int:
         with self._connect() as conn:
@@ -1265,12 +1401,13 @@ class AttendanceStore:
     NOTE_MAX = 300
 
     def hr_get_notes(self, start: date, end: date) -> dict[tuple[int, date], str]:
-        """(employee_id, day) -> note, only for days that still carry an HR mark."""
+        """(employee_id, day) -> note, only for days that still carry a mark or a write-off."""
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT n.employee_id, n.day, n.note FROM att_hr_notes n "
-                "JOIN att_absences a ON a.employee_id = n.employee_id AND a.day = n.day "
-                "WHERE n.day >= ? AND n.day <= ?",
+                "WHERE n.day >= ? AND n.day <= ? AND ("
+                "EXISTS (SELECT 1 FROM att_absences a WHERE a.employee_id = n.employee_id AND a.day = n.day) OR "
+                "EXISTS (SELECT 1 FROM att_hr_writeoff w WHERE w.employee_id = n.employee_id AND w.day = n.day))",
                 (start.isoformat(), end.isoformat()),
             ).fetchall()
         return {(r["employee_id"], date.fromisoformat(r["day"])): r["note"] for r in rows}
@@ -1296,6 +1433,12 @@ class AttendanceStore:
                     "SELECT day FROM att_absences WHERE employee_id = ? AND day >= ? AND day <= ? AND kind IN (%s)"
                     % ",".join("?" * len(HR_PALETTE)),
                     (employee_id, start.isoformat(), end.isoformat(), *HR_PALETTE),
+                )
+            } | {
+                r["day"]
+                for r in conn.execute(
+                    "SELECT day FROM att_hr_writeoff WHERE employee_id = ? AND day >= ? AND day <= ?",
+                    (employee_id, start.isoformat(), end.isoformat()),
                 )
             }
             if note and not marked:

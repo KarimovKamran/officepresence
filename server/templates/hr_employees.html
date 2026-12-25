@@ -17,7 +17,7 @@
     <thead><tr>
         <th>{{ _('Сотрудник') }}</th><th>Dep</th><th>{{ _('Работает с') }}</th>
         <th>{{ _('Доп. дни') }}</th><th>{{ _('Перенос') }}</th>
-        <th>{{ _('Положено') }}</th><th>{{ _('Остаток') }}</th><th>SK</th><th>{{ _('Учебный') }}</th><th></th>
+        <th>{{ _('Положено') }}</th><th>{{ _('Списано') }}</th><th>{{ _('Остаток') }}</th><th>SK</th><th>{{ _('Учебный') }}</th><th></th>
     </tr></thead>
     <tbody>
     {% for it in items %}{% set e = it.emp %}{% set c = it.c %}
@@ -28,6 +28,7 @@
         <td>{{ '%g' % e.vac_extra }}</td>
         <td>{{ '%g' % e.vac_carry }}</td>
         <td>{{ '%g' % c.ent }}</td>
+        <td>{{ c.wo or '' }}</td>
         <td class="{{ 'neg' if c.rest < 0 else '' }}"><b>{{ '%g' % c.rest }}</b></td>
         <td class="{{ 'neg' if c.sk_left < 0 else '' }}">{{ c.sk }} / {{ '%g' % c.sk_limit }}</td>
         <td class="{{ 'neg' if c.sl_left < 0 else '' }}">{{ '%g' % c.sl_left }}</td>

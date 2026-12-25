@@ -156,8 +156,9 @@ def main() -> None:
     hol: dict[str, set] = {}
     for (office, d) in store.get_holidays(lo, hi):
         hol.setdefault(office, set()).add(d)
-    cnt = compute_counters(emps, marks, hol, rules, ref, asof=ref)          # balance on the date
-    cnt_all = compute_counters(emps, marks, hol, rules, ref)                  # the whole year, every planned mark
+    wo = store.hr_get_writeoffs(lo, hi)
+    cnt = compute_counters(emps, marks, hol, rules, ref, asof=ref, writeoffs=wo)          # balance on the date
+    cnt_all = compute_counters(emps, marks, hol, rules, ref, writeoffs=wo)                  # the whole year, every planned mark
 
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
@@ -170,8 +171,8 @@ def main() -> None:
     ws["A2"] = ("Начислено = перенос + дни за отработанные месяцы. Москва: (28 + доп.) / 12 в месяц, остаток от 15 дней — месяц. "
                 "Дубай: до 6 мес. 0, в 6 мес. 12, далее 2 в месяц до 24, после года 2,5 в месяц. Гонконг: (20 + доп.) / 12, рабочие дни.")
     head = ["Сотрудник", "Офис", "Отдел", "Работает с", "Стаж на дату, мес.", "Правило", "Дней в месяц", "Доп. дни (карточка)",
-            "Перенос", "Начислено за год", "Начислено на дату", "Взято V на дату", "Баланс на дату", "PV + TD (весь год)",
-            "Взято V за год", "Остаток на конец года"]
+            "Перенос", "Начислено за год", "Начислено на дату", "Взято V + списано WO на дату", "Баланс на дату", "PV + TD (весь год)",
+            "Взято V + списано WO за год", "Остаток на конец года"]
     if hr_rows:
         head += ["HR: имя в файле", "HR: дата приёма", "HR: контракт", "HR: перенос", "HR: положено на год", "HR: взято",
                  "HR: остаток (Days till year end)", "Разница: положено за год (система − HR)", "Разница: взято V за год",
@@ -191,7 +192,7 @@ def main() -> None:
         rule = rules.for_office(e.office)
         row = [e.full_name, e.office, e.dep, e.start_date, c.get("months"), rule_name.get(rule.accrual, rule.accrual)
                + (", рабочие дни" if rule.count == "working" else ""), c.get("rate"), float(e.vac_extra or 0), c.get("carry"),
-               ca["ent"], c.get("acc"), c["v"], c.get("bal"), ca["pv"] + ca["td"], ca["v"], ca["rest"]]
+               ca["ent"], c.get("acc"), c["v"] + c["wo"], c.get("bal"), ca["pv"] + ca["td"], ca["v"] + ca["wo"], ca["rest"]]
         h = hr_of.get(e.id)
         if hr_rows:
             if h:

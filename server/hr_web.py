@@ -17,6 +17,11 @@ API gain no new statuses (AttendanceStore.get_absences).
 B (bank holiday) is the office holiday of the person's office (att_holidays), the same table the
 assistants edit.
 
+WO ("Списание отпуска", kind "writeoff") is not a mark but a separate layer (att_hr_writeoff): it takes a day off the vacation
+balance and shows here and in the HR Excel only. No other calendar, report, letter or API reads it.
+
+/hr/requests: the history of everything employees requested or cancelled on the self-service page.
+
 Counting (server/vacation.py): vacation year from the hire date, entitled / used / planned / remaining, SK and
 study-leave counters. A cell shows its mark; a holiday without a mark shows B. When HR marks vacation (V, PV, TD) over
 a range, the office holidays inside it are skipped, like a person typing V around the B cells. Notes on days
@@ -30,7 +35,9 @@ from zoneinfo import ZoneInfo
 
 from flask import abort, flash, jsonify, redirect, render_template, request, send_file, session, url_for
 
-from server.attendance_db import HR_CODES, HR_PALETTE, HR_UI_LABELS, AttendanceStore
+from server.attendance_db import (
+    HR_CODES, HR_PALETTE, HR_UI_LABELS, VACATION_MARKS, WRITEOFF, WRITEOFF_CODE, WRITEOFF_LABEL, AttendanceStore,
+)
 from server.i18n import current_lang, t
 from server.vacation import Rules, compute_counters, load_rules
 
@@ -46,6 +53,7 @@ HR_FILLS = {
     "remote": "BDD7EE",
     "trip": "8497B0",
     "holiday": "FBE5D6",
+    WRITEOFF: "D9C3E8",
     "weekend": "D9D9D9",
 }
 HR_SKIP_HOLIDAY_KINDS = ("vacation", "pv", "pvw")  # a vacation range does not cover the office's holidays
@@ -99,7 +107,7 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
         )
 
     def labels() -> dict:
-        return {k: t(v) for k, v in HR_UI_LABELS.items()}
+        return {**{k: t(v) for k, v in HR_UI_LABELS.items()}, WRITEOFF: t(WRITEOFF_LABEL)}
 
     def year_arg() -> int:
         y = _int_or_none(request.args.get("year"))
@@ -119,7 +127,7 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
         hol: dict[str, set] = {}
         for (office, d) in store.get_holidays(lo, hi):
             hol.setdefault(office, set()).add(d)
-        res = compute_counters(emps, marks, hol, rules, today_local(), asof, year)
+        res = compute_counters(emps, marks, hol, rules, today_local(), asof, year, store.hr_get_writeoffs(lo, hi))
         return {str(k): v for k, v in res.items()}
 
     # ------------------------------------------------------------------ page
@@ -153,6 +161,10 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
         for (emp_id, d), kind in store.get_absences(first, last, raw=True).items():
             if emp_id in ids and kind in HR_PALETTE:
                 marks.setdefault(str(emp_id), {})[d.isoformat()] = kind
+        writeoffs: dict[str, dict[str, int]] = {}
+        for emp_id, d in store.hr_get_writeoffs(first, last):
+            if emp_id in ids:
+                writeoffs.setdefault(str(emp_id), {})[d.isoformat()] = 1
         notes: dict[str, dict[str, str]] = {}
         for (emp_id, d), note in store.hr_get_notes(first, last).items():
             if emp_id in ids:
@@ -169,12 +181,13 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
                 for e in emps
             ],
             "marks": marks,
+            "writeoffs": writeoffs,
             "notes": notes,
             "holidays": holidays,
             "counters": counters_for(emps, year),
             "asof": store.hr_get_meta(f"asof:{year}"),
             "palette": list(HR_PALETTE),
-            "codes": HR_CODES,
+            "codes": {**HR_CODES, WRITEOFF: WRITEOFF_CODE},
             "labels": labels(),
             "urls": {
                 "set": url_for("hr_api_set"),
@@ -216,10 +229,22 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
         start, end = _parse_date(payload.get("start")), _parse_date(payload.get("end"))
         kind = payload.get("kind")
         employee_id = _int_or_none(payload.get("employee_id"))
-        if start is None or end is None or employee_id is None or not (kind == "clear" or kind in HR_PALETTE):
+        if start is None or end is None or employee_id is None or not (kind in ("clear", WRITEOFF, "writeoff-clear") or kind in HR_PALETTE):
             return jsonify({"ok": False, "error": t("Некорректные данные.")}), 400
         if _emp_or_404(employee_id) is None:
             return jsonify({"ok": False, "error": t("Сотрудник не найден.")}), 404
+        if kind in (WRITEOFF, "writeoff-clear"):
+            emp = _emp_or_404(employee_id)
+            lo, hi = min(start, end), max(start, end)
+            # the days that would not be deducted as vacation are not written off either
+            skip = {d for (o, d) in store.get_holidays(lo, hi) if o == emp.office}
+            if rules.for_office(emp.office).count == "working":
+                skip |= {d for i in range(min((hi - lo).days, 400) + 1) if (d := lo + timedelta(days=i)).weekday() >= 5}
+            try:
+                changed, taken = store.hr_set_writeoff(employee_id, lo, hi, kind == WRITEOFF, current_user(), skip_days=skip)
+            except ValueError as exc:
+                return jsonify({"ok": False, "error": t(str(exc))}), 400
+            return jsonify({"ok": True, "days": len(changed), "changed": [d.isoformat() for d in changed], "taken": taken})
         skip = None
         if kind in HR_SKIP_HOLIDAY_KINDS:
             emp = _emp_or_404(employee_id)
@@ -372,6 +397,49 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
         counters = counters_for([emp], today_local().year)[str(emp.id)]
         return render_template("hr_employee_edit.html", emp=emp, c=counters, rule=rules.for_office(emp.office), rules=rules)
 
+    # ------------------------------------------------------------------ history of the employees' vacation requests
+    @app.get("/hr/requests")
+    @hr_required
+    def hr_requests_page():
+        history = store.vac_requests_history()
+        marks, holidays = {}, {}
+        if history:
+            lo, hi = min(r["start"] for r in history), max(r["end"] for r in history)
+            marks = store.get_absences(lo, hi, raw=True)
+            for (office, d), name in store.get_holidays(lo.replace(day=1), hi + timedelta(days=31)).items():
+                holidays.setdefault(office, {})[d.isoformat()] = name
+        rows = []
+        for i, r in enumerate(history):
+            emp = r["employee"]
+            days = r["day_list"] or [r["start"] + timedelta(days=k) for k in range((r["end"] - r["start"]).days + 1)]
+            now: dict[str, int] = {}          # what the calendar holds on these days today
+            for d in days if emp else ():
+                kind = marks.get((emp.id, d))
+                if kind in VACATION_MARKS:
+                    now[kind] = now.get(kind, 0) + 1
+            rows.append({
+                **r,
+                "i": i,
+                "office": emp.office if emp else "",
+                "dep": emp.dep if emp else "",
+                "now": [(k, HR_CODES[k], now[k]) for k in VACATION_MARKS if k in now],
+                "when": r["created_at"].astimezone(tz).strftime("%d.%m.%Y %H:%M"),
+                "seen": r["seen_at"].astimezone(tz).strftime("%d.%m.%Y %H:%M") if r["seen_at"] else "",
+                "iso_days": [d.isoformat() for d in days],
+                "exact": r["day_list"] is not None or len(days) == r["days"],
+                "url": url_for("hr_page", year=r["start"].year, focus=emp.id, day=r["start"].isoformat(), to=r["end"].isoformat())
+                if emp and emp.active else "",
+            })
+        offices = {r["office"] for r in rows if r["office"]}
+        return render_template(
+            "hr_requests.html",
+            rows=rows,
+            offices=[o for o in office_names() if o in offices] + sorted(offices - set(office_names())),
+            years=sorted({y for r in rows for y in range(r["start"].year, r["end"].year + 1)}, reverse=True),
+            kind_labels=labels(),
+            data={"days": {r["i"]: r["iso_days"] for r in rows}, "holidays": holidays, "today": today_local().isoformat()},
+        )
+
     # ------------------------------------------------------------------ Excel export
     @app.get("/hr/export")
     @hr_required
@@ -440,6 +508,7 @@ def build_workbook(store: AttendanceStore, employees, year: int, today: date, co
         hol.setdefault(office, set()).add(d)
     counters = counters or {}
     notes = store.hr_get_notes(first, last)
+    writeoffs = store.hr_get_writeoffs(first, last)
     asof = store.hr_get_meta(f"asof:{year}")
 
     wb = Workbook()
@@ -457,6 +526,7 @@ def build_workbook(store: AttendanceStore, employees, year: int, today: date, co
         ("Study Leave", "SL", "sl"), ("Unpaid Leave", "UL", "ul"), ("Sickness (with a sick note)", "S", "sick"),
         ("Sickness without a sick note", "SK", "sk"),
         ("Remote Work", "RW", "remote"), ("Business Trip", "BT", "trip"),
+        ("Vacation write-off (balance only)", WRITEOFF_CODE, WRITEOFF),
     ]
     for i, (label, code, kind) in enumerate(legend):
         r = 3 + i
@@ -470,8 +540,8 @@ def build_workbook(store: AttendanceStore, employees, year: int, today: date, co
     head_row, day_row, first_data = 14, 15, 16
     as_of = f"\n(As of {date.fromisoformat(asof).strftime('%d/%m/%Y')})" if asof else "\n(all planned days counted)"
     bal_date = date.fromisoformat(asof) if asof else today
-    headers = ["Employee", "Location", "Position", "Vacation days entitled (carry + year)", "Taken (V)", "Planned (PV)",
-               "Under review (TD)", "Days left" + as_of, f"Balance as of {bal_date.strftime('%d/%m/%Y')}\n(carry + earned - taken)",
+    headers = ["Employee", "Location", "Position", "Vacation days entitled (carry + year)", "Taken (V)", "Written off (WO)", "Planned (PV)",
+               "Under review (TD)", "Days left" + as_of, f"Balance as of {bal_date.strftime('%d/%m/%Y')}\n(carry + earned - taken - written off)",
                "SK used (of year limit)", "Study leave left"]
     for col, title in enumerate(headers, start=1):
         c = ws.cell(day_row, col, title)
@@ -500,7 +570,7 @@ def build_workbook(store: AttendanceStore, employees, year: int, today: date, co
     ws.column_dimensions["A"].width = 26
     ws.column_dimensions["B"].width = 20
     ws.column_dimensions["C"].width = 36
-    for letter in "DEFGHIJK":
+    for letter in "DEFGHIJKL":
         ws.column_dimensions[letter].width = 15
     ws.row_dimensions[day_row].height = 45
 
@@ -514,24 +584,27 @@ def build_workbook(store: AttendanceStore, employees, year: int, today: date, co
         ws.cell(r, 3, e.job_title)
         c = counters.get(str(e.id))
         if c:
-            for k, key in enumerate(("ent", "v", "pv", "td", "rest"), start=4):
+            for k, key in enumerate(("ent", "v", "wo", "pv", "td", "rest"), start=4):
                 ws.cell(r, k, c[key])
-            ws.cell(r, 9, c.get("bal"))
-            ws.cell(r, 10, f"{c['sk']:g} / {c['sk_limit']:g}")
-            ws.cell(r, 11, c["sl_left"])
+            ws.cell(r, 10, c.get("bal"))
+            ws.cell(r, 11, f"{c['sk']:g} / {c['sk_limit']:g}")
+            ws.cell(r, 12, c["sl_left"])
         for d, c_idx in day_col.items():
             kind = by_day.get(d)
             cell = ws.cell(r, c_idx)
-            if kind:
-                cell.fill = fill(HR_FILLS[kind])
-                cell.value = HR_CODES[kind]
+            wo = (e.id, d) in writeoffs
+            cell.alignment = center
+            if kind or wo:
+                cell.fill = fill(HR_FILLS[kind or WRITEOFF])
+                cell.value = HR_CODES[kind] + (f"+{WRITEOFF_CODE}" if wo else "") if kind else WRITEOFF_CODE
+                if kind and wo:
+                    cell.alignment = Alignment(horizontal="center", vertical="center", shrink_to_fit=True)
                 if (e.id, d) in notes:
                     cell.comment = Comment(notes[(e.id, d)], "HR")
             elif d in off_hol:
                 cell.value, cell.fill = "B", fill(HR_FILLS["holiday"])
             elif d.weekday() >= 5:
                 cell.fill = weekend_fill
-            cell.alignment = center
         for m, c1, c2 in month_cols:
             v = sum(1 for d, k in by_day.items() if d.month == m and d.year == year and k == "vacation")
             p = sum(1 for d, k in by_day.items() if d.month == m and d.year == year and k in ("pv", "pvw"))

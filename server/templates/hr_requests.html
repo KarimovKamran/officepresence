@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}{{ _('История заявок на отпуск') }} — OfficePresence{% endblock %}
+{% block container_class %}wide{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>{{ _('История заявок на отпуск') }}</h1>
+    <p class="muted">{{ _('Все заявки, которые сотрудники сами отправили на странице «Мой отпуск»: и запланированный отпуск, и отмены. Новые сверху. Нажмите на даты, чтобы увидеть их в календаре.') }}</p>
+</div>
+
+<div class="rq-tools" id="rq-tools">
+    <input type="search" id="rq-q" class="hol-name" placeholder="{{ _('Поиск по имени') }}" autocomplete="off">
+    <select id="rq-office" aria-label="{{ _('Офис') }}">
+        <option value="">{{ _('Все офисы') }}</option>
+        {% for o in offices %}<option value="{{ o }}">{{ o }}</option>{% endfor %}
+    </select>
+    <select id="rq-kind" aria-label="{{ _('Заявка') }}">
+        <option value="">{{ _('Запросы и отмены') }}</option>
+        <option value="plan">{{ _('Только запросы') }}</option>
+        <option value="cancel">{{ _('Только отмены') }}</option>
+    </select>
+    <select id="rq-year" aria-label="{{ _('Год отпуска') }}">
+        <option value="">{{ _('Отпуск за все годы') }}</option>
+        {% for y in years %}<option value="{{ y }}">{{ _('Отпуск в {y} году', y=y) }}</option>{% endfor %}
+    </select>
+    <span class="muted">{{ _('Показано заявок:') }} <b id="rq-n">{{ rows|length }}</b></span>
+    <a class="nav-btn" href="{{ url_for('hr_page') }}">{{ _('← HR-календарь') }}</a>
+</div>
+
+{% if rows %}
+<table class="data-table rq-table">
+    <thead><tr>
+        <th>{{ _('Подана') }}</th><th>{{ _('Сотрудник') }}</th><th>{{ _('Заявка') }}</th><th>{{ _('Даты') }}</th><th>{{ _('Дней') }}</th>
+        <th>{{ _('Сейчас в календаре') }}</th><th>{{ _('Просмотрено HR') }}</th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr class="vr-{{ r.kind }}" data-i="{{ r.i }}" data-name="{{ r.name|lower }}" data-office="{{ r.office }}" data-kind="{{ r.kind }}" data-y0="{{ r.start.year }}" data-y1="{{ r.end.year }}">
+        <td class="nowrap">{{ r.when }}</td>
+        <td><b class="rq-name">{{ r.name or _('Сотрудник удалён') }}</b>{% if r.employee and not r.employee.active %} <span class="rq-sub">({{ _('неактивен') }})</span>{% elif not r.employee and r.name %} <span class="rq-sub">({{ _('нет в списке сотрудников') }})</span>{% endif %}
+            {% if r.office %}<br><span class="rq-sub">{{ r.office }}{% if r.dep %} · {{ r.dep }}{% endif %}</span>{% endif %}</td>
+        <td><span class="vr-tag">{{ _('Запросил отпуск') if r.kind == 'plan' else _('Отменил плановый отпуск') }}</span></td>
+        <td><button type="button" class="rq-dates" data-exact="{{ 1 if r.exact else 0 }}" data-url="{{ r.url }}" title="{{ _('Показать даты в календаре') }}">{{ r.start.strftime('%d.%m.%Y') }}{% if r.end != r.start %} – {{ r.end.strftime('%d.%m.%Y') }}{% endif %}</button></td>
+        <td class="rq-days">{{ r.days }}</td>
+        <td>{% for k, code, n in r.now %}<span class="hk-{{ k }} hr-chip" title="{{ kind_labels[k] }}">{{ code }}: {{ n }}</span>{% else %}<span class="muted">{{ _('отпуска нет') }}</span>{% endfor %}</td>
+        <td>{% if r.seen %}{{ r.seen_by }}<br><span class="rq-sub">{{ r.seen }}</span>{% elif r.tracked %}<b>{{ _('Новая') }}</b>{% else %}<span class="muted">—</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+<p class="muted" id="rq-empty" hidden>{{ _('По этим условиям заявок нет.') }}</p>
+<p class="muted small">{{ _('«Сейчас в календаре» — чем сегодня отмечены эти дни в HR-календаре: PV — ждёт решения, TD — на рассмотрении партнёров, V — отпуск утверждён.') }}</p>
+{% else %}
+<p class="muted">{{ _('Заявок от сотрудников пока не было.') }}</p>
+{% endif %}
+
+<div class="modal-back" id="rq-modal" hidden>
+    <div class="modal rq-modal" id="rq-box" role="dialog" aria-modal="true" aria-labelledby="rq-title">
+        <h3 id="rq-title"></h3>
+        <p class="muted" id="rq-sub"></p>
+        <div class="rq-months" id="rq-months"></div>
+        <p class="muted small" id="rq-note" hidden></p>
+        <div class="modal-actions">
+            <button type="button" class="primary" id="rq-close">{{ _('Закрыть') }}</button>
+            <a class="nav-btn" id="rq-link" href="#">{{ _('Открыть в HR-календаре') }}</a>
+        </div>
+    </div>
+</div>
+
+<script type="application/json" id="rq-data">{{ data|tojson }}</script>
+<script>
+(function () {
+    var D = JSON.parse(document.getElementById('rq-data').textContent);
+    var table = document.querySelector('.rq-table'); if (!table) return;
+    var MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'].map(function (m) { return T(m); });
+    var DOW = ['пн','вт','ср','чт','пт','сб','вс'].map(function (d) { return T(d); });
+    function norm(s) { return s.trim().toLowerCase().replace(/ё/g, 'е'); }
+    function el(tag, cls, text) { var x = document.createElement(tag); if (cls) x.className = cls; if (text !== undefined) x.textContent = text; return x; }
+
+    // ---------------------------------------------------------------- filters
+    var q = document.getElementById('rq-q'), office = document.getElementById('rq-office'), kind = document.getElementById('rq-kind'), year = document.getElementById('rq-year');
+    function apply() {
+        var words = norm(q.value).split(/\s+/).filter(Boolean), n = 0;
+        table.querySelectorAll('tbody tr').forEach(function (tr) {
+            var d = tr.dataset, name = norm(d.name);
+            var ok = words.every(function (w) { return name.indexOf(w) >= 0; }) && (!office.value || d.office === office.value) &&
+                (!kind.value || d.kind === kind.value) && (!year.value || (+d.y0 <= +year.value && +d.y1 >= +year.value));
+            tr.hidden = !ok; if (ok) n++;
+        });
+        document.getElementById('rq-n').textContent = n;
+        document.getElementById('rq-empty').hidden = n > 0;
+    }
+    q.addEventListener('input', apply);
+    [office, kind, year].forEach(function (s) { s.addEventListener('change', apply); });
+    apply();                                   // the browser may restore the fields after "Back"
+
+    // ---------------------------------------------------------------- the calendar of one request
+    var modal = document.getElementById('rq-modal'), box = document.getElementById('rq-box'), opener = null;
+    function month(y, m, on, hol) {
+        var wrap = el('div', 'rq-month'), grid = el('div', 'rq-grid');
+        wrap.appendChild(el('b', '', MONTHS[m] + ' ' + y));
+        DOW.forEach(function (d) { grid.appendChild(el('span', 'dow', d)); });
+        var lead = (new Date(Date.UTC(y, m, 1)).getUTCDay() + 6) % 7, last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+        for (var i = 0; i < lead; i++) grid.appendChild(el('span'));
+        for (var d = 1; d <= last; d++) {
+            var iso = new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10), c = el('span', '', d);
+            if ((lead + d - 1) % 7 >= 5) c.classList.add('we');
+            if (hol[iso] !== undefined) { c.classList.add('hol'); c.title = T('Праздничный день') + (hol[iso] ? ': ' + hol[iso] : ''); }
+            if (on[iso]) c.classList.add('on');
+            if (iso === D.today) c.classList.add('today');
+            grid.appendChild(c);
+        }
+        wrap.appendChild(grid);
+        return wrap;
+    }
+    function open(btn) {
+        var tr = btn.closest('tr'), days = D.days[tr.dataset.i], on = {}, hol = D.holidays[tr.dataset.office] || {};
+        days.forEach(function (d) { on[d] = 1; });
+        document.getElementById('rq-title').textContent = tr.querySelector('.rq-name').textContent;
+        document.getElementById('rq-sub').textContent = tr.querySelector('.vr-tag').textContent + ': ' + btn.textContent + ' · ' + T('дней') + ': ' + tr.querySelector('.rq-days').textContent;
+        box.classList.toggle('rq-cancel', tr.dataset.kind === 'cancel');
+        var months = document.getElementById('rq-months'); months.textContent = '';
+        var a = days[0], b = days[days.length - 1], y = +a.slice(0, 4), m = +a.slice(5, 7) - 1, end = +b.slice(0, 4) * 12 + +b.slice(5, 7) - 1;
+        // a month without a single day of the request (a gap in a long one) is left out
+        for (; y * 12 + m <= end; m === 11 ? (y++, m = 0) : m++) {
+            var key = y + '-' + ('0' + (m + 1)).slice(-2);
+            if (days.some(function (d) { return d.slice(0, 7) === key; })) months.appendChild(month(y, m, on, hol));
+        }
+        var note = document.getElementById('rq-note');
+        note.hidden = btn.dataset.exact === '1';
+        note.textContent = note.hidden ? '' : T('Выделен весь период заявки. Часть дней в нём уже была занята другой отметкой и в заявку не вошла; какие именно, для старых заявок не сохранялось.');
+        var link = document.getElementById('rq-link'); link.hidden = !btn.dataset.url; link.href = btn.dataset.url || '#';
+        opener = btn; modal.hidden = false; document.getElementById('rq-close').focus();
+    }
+    function close() { if (modal.hidden) return; modal.hidden = true; if (opener) opener.focus(); }
+    table.addEventListener('click', function (ev) { var b = ev.target.closest('.rq-dates'); if (b) open(b); });
+    document.getElementById('rq-close').addEventListener('click', close);
+    modal.addEventListener('mousedown', function (ev) { if (ev.target === modal) close(); });
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') close(); });
+})();
+</script>
+{% endblock %}
