@@ -45,7 +45,7 @@
         <input type="search" id="hr-search" class="hol-name" placeholder="{{ _('Поиск по имени') }}" autocomplete="off">
         <label title="{{ _('Пусто — остаток считается с учётом всех отметок рабочего года, в том числе будущих (план и на рассмотрении). С датой — только отметки до этой даты включительно.') }}">{{ _('Остаток отпуска на дату') }} <input type="date" id="hr-asof"></label>
         <a class="nav-btn" href="{{ url_for('hr_export', year=year) }}">{{ _('Скачать Excel') }}</a>
-        <a class="nav-btn" href="{{ url_for('hr_requests_page') }}">{{ _('История заявок') }}</a>
+        {% if hr_requests_on is defined %}<a class="nav-btn" href="{{ url_for('hr_requests_page') }}">{{ _('История заявок') }}</a>{% endif %}
         <button type="button" class="nav-btn" id="sum-open">{{ _('Сводка (Word)') }}</button>
     </div>
 </div>

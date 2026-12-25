@@ -367,7 +367,11 @@ class AttendanceStore:
                 conn.execute("ALTER TABLE att_employees ADD COLUMN no_attendance INTEGER NOT NULL DEFAULT 0")
 
             if "day_list" not in {r["name"] for r in conn.execute("PRAGMA table_info(att_vac_requests)")}:
-                conn.execute("ALTER TABLE att_vac_requests ADD COLUMN day_list TEXT")
+                try:
+                    conn.execute("ALTER TABLE att_vac_requests ADD COLUMN day_list TEXT")
+                except sqlite3.OperationalError as exc:      # another worker of the service has just added it
+                    if "duplicate column" not in str(exc):
+                        raise
 
         # Makes "which logins are new?" cheap on a large heartbeat log. The table is created
         # by the listener/PresenceRepository; if it doesn't exist yet there is nothing to index.

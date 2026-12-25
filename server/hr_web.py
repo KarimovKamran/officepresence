@@ -132,6 +132,8 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
 
     # ------------------------------------------------------------------ page
     # the red badge on «HR-календарь» in the menu: requests from the self-service page nobody has looked at yet
+    # the links to /hr/requests appear only when this code runs: new templates under a not yet restarted service must not fail
+    app.jinja_env.globals["hr_requests_on"] = True
     app.jinja_env.globals["vac_unseen_count"] = lambda: store.vac_requests_unseen_count()
 
     def vac_requests_view() -> list[dict]:
