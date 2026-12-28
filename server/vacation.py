@@ -16,7 +16,7 @@ hire date ("Работает с"):
 * "formula": the older model below (the whole year's days at once by a formula, the vacation year from the hire date).
 Without a hire date the person counts as employed for years (the full yearly rate).
 Counted days: "calendar" (Москва, Дубай: weekends inside a vacation count) or "working" (Гонконг: only Mon-Fri that are
-not the office's holidays).
+not the office's holidays; the office's moved working days, server/workdays.py, are taken into account).
 Counters: ent = carry + earned in the whole year ("Положено за год"); acc = carry + earned up to the date (today, or the
 "as of" date) ("Накоплено"); bal = acc - V - WO up to that date ("Баланс на дату"); rest = ent - V - WO - PV - TD ("Остаток").
 WO = days HR wrote off ("Списание отпуска", AttendanceStore.hr_get_writeoffs): counted like V (same calendar / working-day rule,
@@ -51,6 +51,8 @@ import operator
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Iterable, Optional
+
+from server.workdays import DayMoves
 
 DEFAULT_DAYS_PER_YEAR = 28
 DEFAULT_FORMULA = "norm + extra + carry"
@@ -368,8 +370,8 @@ def entitlement(rule: Rule, emp, ys: date, ye: date, ref: date) -> float:
     return eval_formula(check_formula(rule.formula), names)
 
 
-def _working(day: date, holidays: set) -> bool:
-    return day.weekday() < 5 and day not in holidays
+def _working(office: str, day: date, holidays: set, moves: DayMoves) -> bool:
+    return moves.workday(office, day) and day not in holidays
 
 
 def compute_counters(
@@ -381,9 +383,10 @@ def compute_counters(
     asof: Optional[date] = None,
     year: Optional[int] = None,
     writeoffs: Iterable = (),
+    moves: Optional[DayMoves] = None,
 ) -> dict[int, dict]:
     """employee_id -> counters. `marks`: {(employee_id, day): raw kind}; `holidays`: {office: {day, ...}}.
-    `writeoffs`: {(employee_id, day)} of the written-off vacation days.
+    `writeoffs`: {(employee_id, day)} of the written-off vacation days. `moves`: the offices' moved working days.
     `asof` (None = today with every planned mark counted): see the module docstring. `year`: the calendar
     year on screen — when it is not the current one and no date is given, December 31 of it is the reference."""
     if asof is not None:
@@ -398,6 +401,7 @@ def compute_counters(
     wo_by_emp: dict[int, list[date]] = {}
     for eid, d in writeoffs:
         wo_by_emp.setdefault(eid, []).append(d)
+    moves = DayMoves() if moves is None else moves
     out: dict[int, dict] = {}
     for e in employees:
         rule = rules.for_office(e.office)
@@ -414,7 +418,7 @@ def compute_counters(
         v = pv = td = v_to_ref = 0
         for d, kind in m.items():
             if ys <= d <= limit:
-                if working and not _working(d, hol):
+                if working and not _working(e.office, d, hol, moves):
                     continue
                 if vfrom is not None and d < vfrom:
                     continue
@@ -430,7 +434,7 @@ def compute_counters(
         for d in wo_by_emp.get(e.id, ()):
             if not ys <= d <= limit or m.get(d) in ("vacation", "pv", "pvw"):
                 continue
-            if (working and not _working(d, hol)) or (vfrom is not None and d < vfrom):
+            if (working and not _working(e.office, d, hol, moves)) or (vfrom is not None and d < vfrom):
                 continue
             wo += 1
             wo_to_ref += d <= ref
@@ -446,8 +450,8 @@ def compute_counters(
         # SK and study leave: the calendar year of `ref`
         cy0, cy1 = date(ref.year, 1, 1), date(ref.year, 12, 31)
         cy_limit = cy1 if upto_all else min(cy1, ref)
-        sk = sum(1 for d, k in m.items() if k == "sk" and cy0 <= d <= cy_limit and _working(d, hol))
-        sl = sum(1 for d, k in m.items() if k == "sl" and cy0 <= d <= cy_limit and _working(d, hol))
+        sk = sum(1 for d, k in m.items() if k == "sk" and cy0 <= d <= cy_limit and _working(e.office, d, hol, moves))
+        sl = sum(1 for d, k in m.items() if k == "sl" and cy0 <= d <= cy_limit and _working(e.office, d, hol, moves))
         first = max(cy0, e.start_date) if e.start_date else cy0
         accrued = rules.study_per_month * min(12, full_months(first, min(ref, cy1)))
         out[e.id] = {

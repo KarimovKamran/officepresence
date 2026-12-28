@@ -66,12 +66,13 @@
     for (var i = 0; i < N; i++) { days.push(isoOf(t0 + i * DAY)); dows.push(new Date(t0 + i * DAY).getUTCDay()); }
 
     function cell(emp, office, i) {
-        var day = days[i], cls = 'cell', text = '', title = '';
-        if (dows[i] === 0 || dows[i] === 6) cls += ' weekend';
+        var day = days[i], cls = 'cell', text = '', mv = (D.moves[office] || {})[day], title = mv ? T(mv === 'off' ? 'Выходной день (перенос)' : 'Рабочий день (перенос)') : '';
+        if (mv ? mv === 'off' : dows[i] === 0 || dows[i] === 6) cls += ' weekend';
         if (day === D.today) cls += ' today';
         if (emp === null) {
             var hn = (D.holidays[office] || {})[day];
             if (hn !== undefined) { cls += ' kind-holiday'; text = T('П'); title = hn || T('Праздник'); }
+            else if (mv) text = mv === 'off' ? T('Вых') : T('Раб');
         } else {
             var kind = (D.marks[emp] || {})[day], lt = (D.late[emp] || {})[day], tr = (D.training[emp] || {})[day];
             var hol = (D.holidays[office] || {})[day];

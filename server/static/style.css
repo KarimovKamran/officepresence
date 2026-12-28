@@ -387,6 +387,8 @@ table.cal td.training:not([class*="kind-"]) { background: #e6f6f3; }
 .hk-trip { background: #8497b0; color: #fff; }
 .hk-holiday { background: #fbe5d6; }
 .hk-writeoff { background: #d9c3e8; }
+.hk-work { background: #fff; color: #2e7d32; }
+.hk-off { background: #d9d9d9; }
 table.cal.hr td.cell { font-size: 10px; min-width: 25px; }
 table.cal.hr td.cell.weekend:not([class*="hk-"]) { background: #d9d9d9; }
 table.cal.hr td.cell.hk-trip { color: #fff; }
@@ -446,6 +448,8 @@ table.cal.hr td.cell.hk-remote { background: #bdd7ee; }
 table.cal.hr td.cell.hk-trip { background: #8497b0; }
 table.cal.hr td.cell.hk-holiday { background: #fbe5d6; }
 table.cal.hr td.cell.hk-writeoff { background: #d9c3e8; }
+table.cal.hr td.cell.hk-work { background: #fff; color: #2e7d32; }
+table.cal.hr td.cell.hk-off { background: #d9d9d9; }
 /* a write-off on a day that carries another mark: violet corner */
 table.cal.hr td.cell.has-wo { position: relative; }
 table.cal.hr td.cell.has-wo::before { content: ""; position: absolute; bottom: 0; left: 0; border-bottom: 9px solid #7b3fa0; border-right: 9px solid transparent; }

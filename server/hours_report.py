@@ -49,7 +49,7 @@ _DOW = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
 @dataclass
 class DayInfo:
     hours: float
-    status: Optional[str]     # None = a normal working day; else "holiday" / "vacation" / "sick" / "trip" / "before" / "weekend"
+    status: Optional[str]     # None = a normal working day; else "holiday" / "vacation" / "sick" / "trip" / "before" / "weekend" / "off" (a weekday moved to a day off)
     counted: bool             # the day is over (before the employee's today) and inside the period
     norm: bool                # it adds NORM_HOURS to the norm (a normal working day that is over)
     future: bool = False      # after the employee's today
@@ -68,7 +68,7 @@ class HoursData:
     end: date
     people: list                                  # list[PersonHours] in office order
     offices: list                                 # office names in order
-    weekend_worked: set = field(default_factory=set)   # weekend days on which somebody worked
+    weekend_worked: set = field(default_factory=set)   # weekend days to show: somebody worked, or a moved working day
 
 
 def compute_hours(
@@ -85,6 +85,7 @@ def compute_hours(
     employees = [e for e in employees if not getattr(e, "no_attendance", False)]  # «только в календарях»
     absences = store.get_absences(start, end)
     holidays = store.get_holidays(start, end)
+    moves = store.get_day_moves(start, end)
     login_to_emp = store.login_map()
     emp_by_id = {e.id: e for e in employees}
 
@@ -125,28 +126,30 @@ def compute_hours(
         while day <= end:
             h = hours_of(stamps.get((emp.id, day)))
             manual = absences.get((emp.id, day))
+            workday = moves.workday(emp.office, day)
+            day_off = "off" if day.weekday() < 5 else "weekend"      # what the day is when the office does not work
             over = day < today
             status: Optional[str] = None
             if emp.start_date and day < emp.start_date:
                 status = "before"
             elif manual in ("office", "remote"):
-                status = None if day.weekday() < 5 else "weekend"
+                status = None if workday else day_off
             elif (emp.office, day) in holidays:
                 status = "holiday"
             elif manual in EXEMPT:
                 status = manual
-            if status is None and day.weekday() >= 5:
-                status = "weekend"
+            if status is None and not workday:
+                status = day_off
             # Remote — by the same rule as the weekly attendance report: an explicit mark wins; otherwise a day with
             # remote packets whose office-network hours are under the "office day" threshold. Not on vacation / sick /
             # business trip / holiday / before the start date.
             remote = False
-            if status in (None, "weekend") and not (emp.start_date and day < emp.start_date):
+            if status in (None, "weekend", "off") and not (emp.start_date and day < emp.start_date):
                 if manual == "remote":
-                    remote = day.weekday() < 5 or h >= 0.05
+                    remote = workday or h >= 0.05
                 elif manual is None and day <= today:
                     remote = hours_of(remote_stamps.get((emp.id, day))) > 0 and hours_of(office_stamps.get((emp.id, day))) < office_day_min_hours
-            if h > 0 and day.weekday() >= 5 and day != today:
+            if day.weekday() >= 5 and (workday or (h > 0 and day != today)):
                 out.weekend_worked.add(day)
             p.days[day] = DayInfo(hours=h, status=status, counted=over, norm=over and status is None, future=day > today, remote=remote)
             day += timedelta(days=1)
@@ -211,7 +214,7 @@ _THIN = Side(style="thin", color="808080")
 _BORDER = Border(left=_THIN, right=_THIN, top=_THIN, bottom=_THIN)
 _WHITE_BOLD = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
 _CENTER = Alignment(horizontal="center", vertical="center", wrap_text=True)
-_STATUS_FILL = {"vacation": "E2EFDA", "sick": "FFD9D9", "trip": "DDEBF7", "holiday": "FFF2CC", "before": "EDEDED", "remote": "FCE4D6"}
+_STATUS_FILL = {"vacation": "E2EFDA", "sick": "FFD9D9", "trip": "DDEBF7", "holiday": "FFF2CC", "before": "EDEDED", "off": "E7E6E6", "remote": "FCE4D6"}
 _C_OFFICE, _C_DEP, _C_N, _C_JOB, _C_NAME, _C_FIRST = 1, 2, 3, 4, 5, 6
 _FONT_V, _FONT_S, _FONT_R = "548235", "C00000", "C55A11"      # percent colours on a vacation / sick day that has hours
 
@@ -320,7 +323,7 @@ def build_workbook(data: HoursData, office_labels: Optional[dict] = None) -> Wor
     wb = Workbook()
     note_base = (
         "Процент = отработанные часы (по данным агента: офис + удалёнка вместе, по местному времени офиса) / норма. "
-        f"Норма — {NORM_HOURS:g} ч за каждый рабочий день пн–пт, кроме праздников офиса, дней с отметкой отпуска, больничного или командировки "
+        f"Норма — {NORM_HOURS:g} ч за каждый рабочий день (пн–пт с учётом переноса рабочих дней), кроме праздников офиса, дней с отметкой отпуска, больничного или командировки "
         "и дней до даты начала работы (они показаны статусом). Больше 100% — переработка (в т. ч. работа в выходные и праздники), это нормально; "
         "шкала в ячейке — от 0 до максимума листа. Если в день отпуска или больничного человек всё же работал, в ячейке «V 125%» (зелёным) или «S 40%» (красным); эти часы входят в итоги как переработка. Удалённый день — «R 100%» (оранжевым, фон как у Remote в недельном отчёте): отметка «Удалёнка» в календаре или, без отметки, день с пакетами не из офисной сети, где из офиса меньше порога часов; колонка «Удалёнка» — число таких дней за период. Фильтры по колонкам включены (офис — колонка Office). Сегодняшний и будущие дни в итоги не входят (день ещё не закончен)."
     )
@@ -338,6 +341,8 @@ def build_workbook(data: HoursData, office_labels: Optional[dict] = None) -> Wor
                     if info.future:
                         return "Remote", "remote"                                   # planned (marked in the calendar), no hours yet
                     return info.hours / NORM_HOURS, "remote"                       # "R 100%"
+                if info.status == "off" and info.hours >= 0.05:
+                    return info.hours / NORM_HOURS, "off"                          # worked on a moved day off: overtime
                 if info.status in _STATUS_FILL:
                     return REPORT_LABELS.get(info.status, info.status.title()) if info.status != "before" else "", info.status
                 if info.status == "weekend":

@@ -12,7 +12,8 @@ vacation, sick leave, business trip, remote — plus two purely informational ma
 percentage ever counts: "late" (Late arrival, with a reason) and "training" (Обучение, with
 time_from / time_to). A person can therefore appear more than once (e.g. remote and training). People who are in the office (or have no mark)
 are never listed. "Today" is the current date in each office's own timezone, so Dubai/Hong
-Kong may already be on the next day while Moscow is not. Weekends and office holidays are
+Kong may already be on the next day while Moscow is not. Weekends and office holidays (and the
+weekdays an office has moved to a day off; a weekend day moved to a working one is an ordinary day) are
 non-working days (nothing is listed, except a remote mark someone made on purpose).
 
 Security:
@@ -140,6 +141,7 @@ def register_status_api(app, *, settings, repository, store) -> None:
             lo, hi = min(today_by_office.values()), max(today_by_office.values())
             absences = store.get_absences(lo, hi)
             holidays = store.get_holidays(lo, hi)
+            moves = store.get_day_moves(lo, hi)
             late_marks = store.get_late(lo, hi) if "late" in statuses else {}
             training_marks = store.get_training(lo, hi) if "training" in statuses else {}
             people = [e for e in store.list_employees() if e.office in allowed]
@@ -147,7 +149,7 @@ def register_status_api(app, *, settings, repository, store) -> None:
             for office in allowed:
                 today = today_by_office[office]
                 holiday = holidays.get((office, today))
-                working = today.weekday() < 5
+                working = moves.workday(office, today)
                 offices_out.append({
                     "office": office, "date": today.isoformat(), "weekday": today.isoweekday(),
                     "working_day": working and holiday is None,

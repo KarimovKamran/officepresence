@@ -117,11 +117,12 @@ def build_office_letter(store, office: str, today: date, cfg: dict) -> list[str]
         if emp_id in by_id:
             marks.setdefault(emp_id, {})[d] = kind
     holidays = {d for (o, d) in store.get_holidays(lo, hi) if o == office}
+    moves = store.get_day_moves(lo, hi)
     holiday_names = {d: n for (o, d), n in store.get_holidays(today, today).items() if o == office}
 
     def periods(kinds):
         for emp_id, m in marks.items():
-            for a, b in build_periods(m, kinds, holidays):
+            for a, b in build_periods(m, kinds, holidays, moves, office):
                 yield emp_id, a, b
 
     def line(emp_id, a, b):

@@ -9,6 +9,8 @@ Where each cell comes from
 0. A holiday of the employee's office (marked in the calendar) is printed as "Holiday" and is
    left out of the % columns — except where the assistant explicitly marked that person
    Office or Remote that day (they worked), which is then counted like any other day.
+0a. A weekday the office has moved to a day off is printed as "Day off" and, like a weekend, never counts in the %; a Saturday or
+   Sunday moved to a working day gets its own column and counts like any weekday (server/workdays.py).
 1. A manual mark from the assistant's calendar (Office / Remote / Vacation / Sick / Business
    trip / New) wins over the heartbeats.
 2. Otherwise the heartbeats decide: "Office" when at least `office_day_min_hours` hours were
@@ -23,7 +25,7 @@ assistant without an office limit ("All") get them.
 
 % посещения
 -----------
-Share of elapsed working days (Mon–Fri, minus the office's holidays, up to the employee's "today") whose status is
+Share of elapsed working days (Mon–Fri with the office's moved days, minus its holidays, up to the employee's "today") whose status is
 Office / Vacation / Sick / Business trip / New. Remote and days with no information count as
 not attended — exactly the rule that reproduces the existing PDF report. Today is left out of
 the count while it still has no information, and days before the employee's start date are
@@ -48,6 +50,7 @@ from openpyxl.worksheet.properties import PageSetupProperties
 
 from server import report
 from server.attendance_db import ATTENDED_KINDS, REPORT_LABELS, AttendanceStore, Employee, transliterate
+from server.workdays import DayMoves
 
 HOURS_FREE_SUFFIX = "nh"   # file-name marker of the version without the hours column
 
@@ -69,13 +72,13 @@ def report_filename(monday: date, slug: str = "") -> str:
     return f"attendance_{monday:%Y-%m-%d}{('_' + slug) if slug else ''}.xlsx"
 
 
-_DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
+_DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 _MONTH_ABBR_RU = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"]
 
 
 @dataclass
 class DayCell:
-    status: Optional[str]  # one of attendance_db.KINDS, or None = no information
+    status: Optional[str]  # one of attendance_db.KINDS, "holiday", "off", or None = no information
     hours: float
     manual: bool
 
@@ -99,10 +102,13 @@ class OfficeBlock:
 @dataclass
 class AttendanceData:
     monday: date
-    friday: date
+    last_day: date         # the last printed day: Friday, or a Saturday / Sunday moved to a working day
     month_start: date
+    month_end: date        # the last day of the month-to-date columns
+    days: list[date]       # the printed days
     blocks: list[OfficeBlock]
     holidays: dict = field(default_factory=dict)  # (office, day) -> name, for the printed week only
+    moves: DayMoves = field(default_factory=DayMoves)
 
 
 def monday_of(day: date) -> date:
@@ -136,6 +142,7 @@ class DayClassifier:
         self.office_day_min_hours = office_day_min_hours
         self.absences = store.get_absences(first_day, last_day)
         self.holidays = store.get_holidays(first_day, last_day)
+        self.moves = store.get_day_moves(first_day, last_day)
         self._tz_cache: dict[str, ZoneInfo] = {}
         login_to_emp = store.login_map()
 
@@ -183,11 +190,11 @@ class DayClassifier:
         return self._total_cache[key]
 
     def hours_sum(self, emp: Employee, start: date, end: date) -> float:
-        """Real worked hours (office + remote, whatever the status says) of the working days Mon-Fri start..end: the same numbers
-        as in the "Часы" cells of the days, so the week column is exactly their sum."""
+        """Real worked hours (office + remote, whatever the status says) of the weekdays and the moved working days of
+        start..end: the same numbers as in the "Часы" cells of the days, so the week column is exactly their sum."""
         total, day = 0.0, start
         while day <= end:
-            if day.weekday() < 5:
+            if day.weekday() < 5 or self.moves.workday(emp.office, day):
                 total += self.total_hours((emp.id, day))
             day += timedelta(days=1)
         return total
@@ -200,6 +207,8 @@ class DayClassifier:
             return DayCell(manual, total, True)
         if (emp.office, day) in self.holidays:
             return DayCell("holiday", total, False)
+        if not self.moves.workday(emp.office, day) and day.weekday() < 5:
+            return DayCell("off", total, False)
         if manual:
             return DayCell(manual, total, True)
         if day > today or (emp.start_date and day < emp.start_date):
@@ -212,7 +221,7 @@ class DayClassifier:
             return DayCell("remote", total, False)
         if office_h > 0:
             return DayCell("office", total, False)
-        if emp.default_status == "office" and day.weekday() < 5:
+        if emp.default_status == "office" and self.moves.workday(emp.office, day):
             return DayCell("office", total, False)
         return DayCell(None, total, False)
 
@@ -232,7 +241,7 @@ def compute_attendance(
     now_utc = now_utc or datetime.now(timezone.utc)
     monday = monday_of(week_day)
     week_days = [monday + timedelta(days=i) for i in range(5)]
-    friday = week_days[-1]
+    friday, sunday = week_days[-1], monday + timedelta(days=6)
     month_start = date(friday.year, friday.month, 1)
     first_day = min(monday, month_start)
 
@@ -241,18 +250,28 @@ def compute_attendance(
     if offices is not None:  # an office-limited assistant: only their offices' people
         employees = [e for e in employees if e.office in offices]
     days = DayClassifier(
-        store, repository, employees, first_day, friday,
+        store, repository, employees, first_day, sunday,
         interval_minutes=interval_minutes, pause_threshold_minutes=pause_threshold_minutes,
         office_day_min_hours=office_day_min_hours,
     )
     holidays = days.holidays
     tz_for, cell_for, hours_sum = days.tz_for, days.cell, days.hours_sum
+    # a Saturday / Sunday gets a column when one of the offices works on it (moved working day)
+    shown_offices = {e.office for e in employees}
+    week_days += [d for d in (friday + timedelta(days=1), sunday) if any(days.moves.workday(o, d) for o in shown_offices)]
+    last_day = week_days[-1]
+    month_end = last_day if last_day.month == friday.month else friday   # the month-to-date columns stay in one month
+
+    def printed(emp: Employee, day: date, today: date) -> DayCell:
+        if day.weekday() >= 5 and not days.moves.workday(emp.office, day):
+            return DayCell(None, 0.0, False)      # an ordinary weekend of this office next to another one's working Saturday
+        return cell_for(emp, day, today)
 
     def count(emp: Employee, start: date, end: date, today: date) -> Optional[float]:
         attended = counted = 0
         day = start
         while day <= end:
-            if day.weekday() < 5 and day <= today and not (emp.start_date and day < emp.start_date):
+            if days.moves.workday(emp.office, day) and day <= today and not (emp.start_date and day < emp.start_date):
                 status = cell_for(emp, day, today).status
                 if status == "holiday":
                     day += timedelta(days=1)
@@ -270,18 +289,19 @@ def compute_attendance(
         today = now_utc.astimezone(tz_for(emp)).date()
         row = PersonRow(
             employee=emp,
-            cells=[cell_for(emp, d, today) for d in week_days],
-            week_pct=count(emp, monday, friday, today),
-            month_pct=count(emp, month_start, friday, today),
-            week_hours=hours_sum(emp, monday, friday),
-            month_hours=hours_sum(emp, month_start, friday),
+            cells=[printed(emp, d, today) for d in week_days],
+            week_pct=count(emp, monday, last_day, today),
+            month_pct=count(emp, month_start, month_end, today),
+            week_hours=hours_sum(emp, monday, last_day),
+            month_hours=hours_sum(emp, month_start, month_end),
         )
         blocks.setdefault(emp.office, OfficeBlock(office=emp.office)).rows.append(row)
 
     ordered = sorted(blocks.values(), key=lambda b: order_index.get(b.office, len(order_index)))
-    week_holidays = {k: v for k, v in holidays.items() if monday <= k[1] <= friday and k[1].weekday() < 5}
+    week_holidays = {k: v for k, v in holidays.items() if k[1] in week_days}
     return AttendanceData(
-        monday=monday, friday=friday, month_start=month_start, blocks=ordered, holidays=week_holidays
+        monday=monday, last_day=last_day, month_start=month_start, month_end=month_end, days=week_days, blocks=ordered,
+        holidays=week_holidays, moves=days.moves,
     )
 
 
@@ -298,6 +318,7 @@ _STATUS_FILL = {
     "trip": "DDEBF7",
     "new": "EDEDED",
     "holiday": "FFF2CC",
+    "off": "E7E6E6",
 }
 _THIN = Side(style="thin", color="808080")
 _BORDER = Border(left=_THIN, right=_THIN, top=_THIN, bottom=_THIN)
@@ -329,10 +350,11 @@ def build_workbook(data: AttendanceData, generated_on: date, office_labels: Opti
     """show_hours=False (office-limited assistants): the "Часы" columns are not written at all — not hidden, absent
     from the file — so worked hours cannot be recovered from it. Statuses and % посещения are the same."""
     office_labels = office_labels or {}
+    n_days = len(data.days)
     dcols = 2 if show_hours else 1                 # columns per day: status [+ hours]
     _COL_WEEKH = _COL_WEEK + 1 if show_hours else None      # the week's hours, right after the week's %
     _COL_DAY0 = _COL_WEEK + (2 if show_hours else 1)
-    _COL_GAP2 = _COL_DAY0 + 5 * dcols
+    _COL_GAP2 = _COL_DAY0 + n_days * dcols
     _COL_MONTH = _COL_GAP2 + 1
     _COL_MONTHH = _COL_MONTH + 1 if show_hours else None    # the month's hours, right after the month's %
     _COL_LAST = _COL_MONTHH or _COL_MONTH
@@ -345,15 +367,15 @@ def build_workbook(data: AttendanceData, generated_on: date, office_labels: Opti
     if show_hours:
         widths[_COL_WEEKH] = 14
         widths[_COL_MONTHH] = 14
-    for i in range(5):
+    for i in range(n_days):
         widths[_COL_DAY0 + dcols * i] = 14
         if show_hours:
             widths[_COL_DAY0 + dcols * i + 1] = 7
     for col, w in widths.items():
         ws.column_dimensions[get_column_letter(col)].width = w
 
-    week_days = [data.monday + timedelta(days=i) for i in range(5)]
-    ws.cell(row=1, column=1, value=f"Неделя {data.monday:%d.%m} – {data.friday:%d.%m.%Y}").font = Font(name="Calibri", size=12, bold=True)
+    week_days = data.days
+    ws.cell(row=1, column=1, value=f"Неделя {data.monday:%d.%m} – {data.last_day:%d.%m.%Y}").font = Font(name="Calibri", size=12, bold=True)
     gen = ws.cell(row=1, column=_COL_LAST, value=generated_on.strftime("%d/%m/%Y"))
     gen.alignment = Alignment(horizontal="right")
     row = 3
@@ -365,7 +387,7 @@ def build_workbook(data: AttendanceData, generated_on: date, office_labels: Opti
         c = ws.cell(row=row, column=_COL_DAY0, value="Текущая неделя")
         c.font = Font(name="Calibri", size=11, bold=True)
         c.alignment = _CENTER
-        ws.merge_cells(start_row=row, start_column=_COL_DAY0, end_row=row, end_column=_COL_DAY0 + 5 * dcols - 1)
+        ws.merge_cells(start_row=row, start_column=_COL_DAY0, end_row=row, end_column=_COL_DAY0 + n_days * dcols - 1)
         c = ws.cell(row=row, column=_COL_MONTH, value="С нач. месяца")
         c.font = Font(name="Calibri", size=11, bold=True)
         c.alignment = _CENTER
@@ -377,20 +399,20 @@ def build_workbook(data: AttendanceData, generated_on: date, office_labels: Opti
             ws.cell(row=h1, column=col, value=text)
             ws.merge_cells(start_row=h1, start_column=col, end_row=h2, end_column=col)
             _style_range(ws, h1, col, h2, col, fill=PatternFill("solid", fgColor=_BLUE), font=_WHITE_BOLD, alignment=_CENTER, border=_BORDER)
-        ws.cell(row=h1, column=_COL_WEEK, value=f"{_range_label(data.monday, data.friday)}\n% посещения")
+        ws.cell(row=h1, column=_COL_WEEK, value=f"{_range_label(data.monday, data.last_day)}\n% посещения")
         ws.merge_cells(start_row=h1, start_column=_COL_WEEK, end_row=h2, end_column=_COL_WEEK)
         _style_range(ws, h1, _COL_WEEK, h2, _COL_WEEK, fill=PatternFill("solid", fgColor=_TEAL), font=_WHITE_BOLD, alignment=_CENTER, border=_BORDER)
-        ws.cell(row=h1, column=_COL_MONTH, value=f"{_range_label(data.month_start, data.friday)}\n% посещения")
+        ws.cell(row=h1, column=_COL_MONTH, value=f"{_range_label(data.month_start, data.month_end)}\n% посещения")
         ws.merge_cells(start_row=h1, start_column=_COL_MONTH, end_row=h2, end_column=_COL_MONTH)
         _style_range(ws, h1, _COL_MONTH, h2, _COL_MONTH, fill=PatternFill("solid", fgColor=_PURPLE), font=_WHITE_BOLD, alignment=_CENTER, border=_BORDER)
         if show_hours:                                                         # the hours of the week / of the month: same colours as their %
-            for col, fill, (a, b) in ((_COL_WEEKH, _TEAL, (data.monday, data.friday)), (_COL_MONTHH, _PURPLE, (data.month_start, data.friday))):
+            for col, fill, (a, b) in ((_COL_WEEKH, _TEAL, (data.monday, data.last_day)), (_COL_MONTHH, _PURPLE, (data.month_start, data.month_end))):
                 ws.cell(row=h1, column=col, value=f"{_range_label(a, b)}\nотработано, ч")
                 ws.merge_cells(start_row=h1, start_column=col, end_row=h2, end_column=col)
                 _style_range(ws, h1, col, h2, col, fill=PatternFill("solid", fgColor=fill), font=_WHITE_BOLD, alignment=_CENTER, border=_BORDER)
         for i, d in enumerate(week_days):
             col = _COL_DAY0 + dcols * i
-            ws.cell(row=h1, column=col, value=f"{d:%d/%m/%Y}\n{_DAY_NAMES[i]}")
+            ws.cell(row=h1, column=col, value=f"{d:%d/%m/%Y}\n{_DAY_NAMES[d.weekday()]}")
             if show_hours:
                 ws.merge_cells(start_row=h1, start_column=col, end_row=h1, end_column=col + 1)
             _style_range(ws, h1, col, h1, col + dcols - 1, fill=PatternFill("solid", fgColor=_BLUE), font=_WHITE_BOLD, alignment=_CENTER, border=_BORDER)
@@ -473,23 +495,26 @@ def build_workbook(data: AttendanceData, generated_on: date, office_labels: Opti
                     DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color="9DC3E6", showValue=True),
                 )
         row = last_data + 2
-        if holiday_days:
-            text = "Праздничные дни: " + "; ".join(f"{d:%d.%m} {name}".rstrip() for d, name in holiday_days)
-            c = ws.cell(row=last_data + 1, column=_COL_DEP, value=text)
+        lines = [
+            "Праздничные дни: " + "; ".join(f"{d:%d.%m} {name}".rstrip() for d, name in holiday_days) if holiday_days else "",
+            data.moves.describe(block.office, data.monday, data.last_day),
+        ]
+        for text in filter(None, lines):
+            c = ws.cell(row=row - 1, column=_COL_DEP, value=text)
             c.font = Font(name="Calibri", size=9, italic=True, color="7F6000")
-            ws.merge_cells(start_row=last_data + 1, start_column=_COL_DEP, end_row=last_data + 1, end_column=_COL_LAST)
-            row = last_data + 3
+            ws.merge_cells(start_row=row - 1, start_column=_COL_DEP, end_row=row - 1, end_column=_COL_LAST)
+            row += 1
 
     notes = [
         "Статус: ручная отметка ассистента (отпуск, больничный, командировка, удалёнка, офис) важнее данных агента. "
         "Без отметки: Office — если за день набралось не меньше порога часов из офисной сети, Remote — если были пакеты с удалёнки.",
         *(["Часы — фактически отработанное время по данным агента (офис + удалёнка вместе), считается по местному времени офиса сотрудника. "
-           "Колонки «отработано, ч» — сумма часов пн–пт за неделю и с начала месяца (по пятницу печатаемой недели); "
+           "Колонки «отработано, ч» — сумма часов пн–пт и перенесённых рабочих дней за неделю и с начала месяца (по последний день печатаемой недели); "
            "часы в выходные в них не входят, как и в проценты."]
           if show_hours else []),
-        "% посещения = доля прошедших рабочих дней (пн–пт), когда сотрудник не на удалёнке (Office, Vacation, Sick, Business trip, New). "
+        "% посещения = доля прошедших рабочих дней (пн–пт с учётом переноса), когда сотрудник не на удалёнке (Office, Vacation, Sick, Business trip, New). "
         "Пустая ячейка — нет данных; в прошедшие дни она считается как отсутствие в офисе. "
-        "Holiday — праздник офиса: в расчёт процентов не входит.",
+        "Holiday — праздник офиса, Day off — выходной по переносу: в расчёт процентов не входят.",
     ]
     for text in notes:
         c = ws.cell(row=row, column=_COL_DEP, value=text)

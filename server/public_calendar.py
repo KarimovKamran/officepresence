@@ -102,6 +102,7 @@ def register_public_calendar(app, *, settings, repository, store) -> None:
             "employees": [{"id": e.id, "name": e.full_name, "office": e.office, "dep": (e.dep or "").strip(),
                            "pos": " ".join((e.job_title or "").split())} for e in people],
             "holidayOffices": shown, "marks": marks, "late": late, "training": training, "holidays": holidays,
+            "moves": store.get_day_moves(first, last).by_office(shown),
             "labels": labels, "short": _SHORT_EN if current_lang() == "en" else _SHORT,
         }
         resp = make_response(render_template(

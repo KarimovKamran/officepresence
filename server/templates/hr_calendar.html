@@ -72,6 +72,8 @@
     {% endfor %}
     <button type="button" class="pal hk-writeoff" data-kind="writeoff" title="{{ _('Уменьшает только остаток отпуска. Видно только здесь и в Excel-выгрузке HR') }}"><b>WO</b> {{ kind_labels['writeoff'] }}</button>
     <button type="button" class="pal hk-holiday" data-kind="holiday" title="{{ _('Праздничный день офиса сотрудника (общий с календарём ассистентов)') }}"><b>B</b> {{ kind_labels['holiday'] }}</button>
+    <button type="button" class="pal hk-work" data-kind="work" title="{{ _('Выходной, в который офис сотрудника работает') }}"><b>WD</b> {{ kind_labels['work'] }}</button>
+    <button type="button" class="pal hk-off" data-kind="off" title="{{ _('Будний день, в который офис сотрудника не работает') }}"><b>DO</b> {{ kind_labels['off'] }}</button>
     <button type="button" class="pal pal-clear" data-kind="clear">{{ _('Очистить') }}</button>
     <span class="muted" id="pal-hint">{{ _('Тип не выбран — можно выделять дни и нажимать правую кнопку') }}</span>
 </div>
@@ -88,6 +90,9 @@
     <div class="ctx-sep"></div>
     <button type="button" class="ctx-item hk-holiday" data-act="holiday"><b>B</b> <span id="ctx-hol-label"></span></button>
     <button type="button" class="ctx-item" data-act="holiday-clear">{{ _('Снять праздничный день') }}</button>
+    <button type="button" class="ctx-item hk-work" data-act="work"><b>WD</b> <span id="ctx-work-label"></span></button>
+    <button type="button" class="ctx-item hk-off" data-act="off"><b>DO</b> <span id="ctx-off-label"></span></button>
+    <button type="button" class="ctx-item" data-act="move-clear">{{ _('Снять перенос дня') }}</button>
     <div class="ctx-sep"></div>
     <button type="button" class="ctx-item" data-act="note">{{ _('Примечание…') }}</button>
     <button type="button" class="ctx-item" data-act="clear">{{ _('Очистить отметку') }}</button>
@@ -104,7 +109,7 @@
             <button type="button" class="nav-btn" id="note-delete">{{ _('Удалить примечание') }}</button>
             <button type="button" class="nav-btn" id="note-cancel">{{ _('Отмена') }}</button>
         </div>
-        <p class="muted small">{{ _('Примечание ставится на отмеченные дни выбранного периода (отпуск, удалёнка и др.) и видно как подсказка; в Excel выгружается комментарием к ячейке.') }}</p>
+        <p class="muted small">{{ _('Примечание ставится на все выбранные дни, в том числе пустые, и видно как подсказка; в Excel выгружается комментарием к ячейке. Видит его только HR.') }}</p>
     </form>
 </div>
 
@@ -143,6 +148,8 @@
     <thead><tr><th>{{ _('Статус') }}</th><th>{{ _('Код') }}</th><th>{{ _('Как это видят ассистенты') }}</th></tr></thead>
     <tbody>
         <tr><td>{{ kind_labels['holiday'] }}</td><td><span class="hk-holiday hr-chip">B</span></td><td>{{ _('Праздник офиса (тот же, что в календаре ассистентов)') }}</td></tr>
+        <tr><td>{{ kind_labels['work'] }}</td><td><span class="hk-work hr-chip">WD</span></td><td>{{ _('День без серой заливки, как будний') }}</td></tr>
+        <tr><td>{{ kind_labels['off'] }}</td><td><span class="hk-off hr-chip">DO</span></td><td>{{ _('День с серой заливкой, как выходной') }}</td></tr>
         {% for k in palette %}
         <tr><td>{{ kind_labels[k] }}</td><td><span class="hk-{{ k }} hr-chip">{{ codes[k] }}</span></td>
             <td>{% if k in ('vacation', 'sick', 'remote', 'trip') %}{{ _('Тот же статус (общий)') }}{% elif k in ('pv', 'pvw') %}{{ _('Отдельная отметка «Отпуск: план / на согласовании» в календарях ассистентов и публичном (в отчётах — как «Отпуск»)') }}{% elif k == 'sk' %}{{ _('Как «Больничный»') }}{% else %}{{ _('Как «Отпуск» (отдельного статуса у ассистентов нет)') }}{% endif %}</td></tr>
@@ -150,6 +157,7 @@
         <tr><td>{{ kind_labels['writeoff'] }}</td><td><span class="hk-writeoff hr-chip">WO</span></td><td>{{ _('Не видят: отметка только для HR') }}</td></tr>
     </tbody>
 </table>
+<p class="muted small">{{ _('Перенос дней (WD и DO) действует на весь офис сотрудника. WD на выходном делает его рабочим, DO на будний день делает его выходным; это учитывают отчёты посещаемости и часов, SK, учебный отпуск, а в Гонконге и отпуск. В Москве и Дубае отпуск считается в календарных днях, поэтому день DO внутри отпуска, как и обычный выходной, из остатка вычитается, а праздник (B) — нет. WD на праздничном дне снимает праздник.') }}</p>
 <p class="muted small">{{ _('Списание отпуска (WO) уменьшает «Остаток» и «Баланс» на день за каждую отметку и больше ни на что не влияет: его нет в календарях ассистентов и сотрудников, в отчётах и в сводке Word. Его можно поставить на день с другой отметкой (например, удалёнкой): тогда в ячейке фиолетовый уголок. На дни с V, PV и TD списание не ставится, они уже вычтены. Праздники офиса, а в Гонконге и выходные, пропускаются.') }}</p>
 <p class="muted small">{{ _('Отпуск начисляется помесячно за отработанные месяцы (от даты «Работает с» в карточке) в пределах календарного года, плюс перенос с прошлого года. Москва: (28 + доп. дни) / 12 в месяц — 2,33 или 2,58 при ненормированном дне; остаток 15 дней и больше считается полным месяцем. Дубай: до 6 месяцев — 0, в 6 месяцев — 12 дней, далее 2 в месяц до 24; после года — 2,5 в месяц (30 в год). Гонконг: (20 + доп. дни) / 12 в месяц, дни отпуска рабочие. «Положено» — перенос + начисление за весь год; «Взято» — V, «План» — PV и TD; «Остаток» = положено − взято − план; «Баланс на дату» — перенос + начислено до даты − взято до даты. В Москве и Дубае дни отпуска календарные. SK — 10 дней в календарном году, учебный отпуск — 0,83 дня за полный месяц работы в году (оба с 01.01 заново, считаются рабочие дни). «Итого» месяца — V, PV и TD. При отметке отпуска (V, PV, TD) праздничные дни офиса внутри периода пропускаются.') }}</p>
 
@@ -190,12 +198,15 @@
 
     // ------------------------------------------------------------ rendering
     function cellHtml(e, i, m, hs, nt, wo) {
-        var day = days[i], kind = m[day], cls = 'cell', text = '', we = dows[i] === 0 || dows[i] === 6;
+        var day = days[i], kind = m[day], cls = 'cell', text = '', mv = (D.moves[e.office] || {})[day];
+        var we = mv ? mv === 'off' : dows[i] === 0 || dows[i] === 6;
         if (we) cls += ' weekend';
         if (day === D.today) cls += ' today';
-        if (kind) { cls += ' hk-' + kind; text = D.codes[kind]; if (nt[day]) cls += ' has-note'; if (e.vfrom && day < e.vfrom && (kind === 'vacation' || kind === 'pv' || kind === 'pvw')) cls += ' pre-contract'; }
-        else if (wo[day]) { cls += ' hk-writeoff'; text = D.codes.writeoff; if (nt[day]) cls += ' has-note'; if (e.vfrom && day < e.vfrom) cls += ' pre-contract'; }
+        if (kind) { cls += ' hk-' + kind; text = D.codes[kind]; if (e.vfrom && day < e.vfrom && (kind === 'vacation' || kind === 'pv' || kind === 'pvw')) cls += ' pre-contract'; }
+        else if (wo[day]) { cls += ' hk-writeoff'; text = D.codes.writeoff; if (e.vfrom && day < e.vfrom) cls += ' pre-contract'; }
         else if (hs[day] !== undefined) { cls += ' hk-holiday'; text = 'B'; }
+        else if (mv) { cls += ' hk-' + mv; text = D.codes[mv]; }
+        if (nt[day]) cls += ' has-note';
         if (kind && wo[day]) cls += ' has-wo';
         var tip = cls.indexOf('pre-contract') >= 0 ? ' title="' + esc(T('До договора от {d}: не списывается', { d: dmy(e.vfrom) })) + '"' : '';
         return '<td class="' + cls + '" data-i="' + i + '"' + tip + '>' + text + '</td>';
@@ -386,11 +397,27 @@
         if (kind === 'holiday' || kind === 'holiday-clear') {
             post(D.urls.holiday, { office: e.office, start: a, end: b, kind: kind === 'holiday' ? 'holiday' : 'clear' }).then(function (res) {
                 if (!res.ok) { say(res.error || 'Error', true); return; }
-                var hs = D.holidays[e.office] = D.holidays[e.office] || {};
-                for (var i = r[0]; i <= r[1]; i++) { if (kind === 'holiday') hs[days[i]] = hs[days[i]] || ''; else delete hs[days[i]]; }
+                var hs = D.holidays[e.office] = D.holidays[e.office] || {}, mv = D.moves[e.office] || {};
+                for (var i = r[0]; i <= r[1]; i++) { if (kind === 'holiday') { hs[days[i]] = hs[days[i]] || ''; delete mv[days[i]]; } else delete hs[days[i]]; }
                 D.employees.forEach(function (x) { if (x.office === e.office) rerow(x.id); }); applyFilter(); paintSel();
                 refreshCounters();
                 say(T('Сохранено: {n} дн. ({what}).', { n: n, what: T('{label} для офиса {office}', { label: D.labels.holiday, office: e.office }) }));
+            });
+            return;
+        }
+        if (kind === 'work' || kind === 'off' || kind === 'move-clear') {
+            post(D.urls.move, { office: e.office, start: a, end: b, kind: kind === 'move-clear' ? 'clear' : kind }).then(function (res) {
+                if (!res.ok) { say(res.error || 'Error', true); return; }
+                var hs = D.holidays[e.office] = D.holidays[e.office] || {}, mv = D.moves[e.office] = D.moves[e.office] || {};
+                for (var i = r[0]; i <= r[1]; i++) {
+                    var d = days[i];
+                    if (res.moves[d]) mv[d] = res.moves[d]; else delete mv[d];
+                    if (res.holidays[d] !== undefined) hs[d] = res.holidays[d]; else delete hs[d];
+                }
+                D.employees.forEach(function (x) { if (x.office === e.office) rerow(x.id); }); applyFilter(); paintSel();
+                refreshCounters();
+                if (!res.days) say(kind === 'work' ? T('Ничего не изменилось: эти дни и так рабочие.') : kind === 'off' ? T('Ничего не изменилось: эти дни и так нерабочие.') : T('В этих днях нет переноса.'));
+                else say(T('Сохранено: {n} дн. ({what}).', { n: res.days, what: kind === 'move-clear' ? T('перенос снят, офис {office}', { office: e.office }) : T('{label} для офиса {office}', { label: D.labels[kind], office: e.office }) }));
             });
             return;
         }
@@ -398,7 +425,7 @@
             if (!res.ok) { say(res.error || 'Error', true); return; }
             var m = D.marks[e.id] = D.marks[e.id] || {}, nt = D.notes[e.id] || {}, wo = D.writeoffs[e.id] = D.writeoffs[e.id] || {};
             if (kind === 'writeoff' || kind === 'writeoff-clear') {
-                res.changed.forEach(function (d) { if (kind === 'writeoff') wo[d] = 1; else { delete wo[d]; if (!m[d]) delete nt[d]; } });
+                res.changed.forEach(function (d) { if (kind === 'writeoff') wo[d] = 1; else delete wo[d]; });
                 rerow(e.id); paintSel(); refreshCounters(e.id);
                 say((kind === 'writeoff' ? T('Списано дней отпуска: {n}.', { n: res.days }) : T('Снято списаний: {n}.', { n: res.days }))
                     + (res.taken ? ' ' + T('Пропущено дней с отпуском (V, PV, TD), они уже вычтены из остатка: {n}.', { n: res.taken }) : ''));
@@ -418,17 +445,17 @@
     var noteModal = document.getElementById('note-modal'), noteText = document.getElementById('note-text'), noteErr = document.getElementById('note-err');
     function openNote() {
         if (!sel) return;
-        var e = emps[sel.emp], r = range(), nt = D.notes[e.id] || {}, m = D.marks[e.id] || {}, wo = D.writeoffs[e.id] || {}, cur = '', marked = 0;
-        for (var i = r[0]; i <= r[1]; i++) { if (m[days[i]] || wo[days[i]]) marked++; if (!cur && nt[days[i]]) cur = nt[days[i]]; }
-        document.getElementById('note-title').textContent = e.name + ' · ' + dm(days[r[0]]) + (r[1] > r[0] ? ' – ' + dm(days[r[1]]) : '') + ' (' + marked + ' ' + T('отмеч. дн.') + ')';
+        var e = emps[sel.emp], r = range(), nt = D.notes[e.id] || {}, cur = '';
+        for (var i = r[0]; i <= r[1]; i++) { if (!cur && nt[days[i]]) cur = nt[days[i]]; }
+        document.getElementById('note-title').textContent = e.name + ' · ' + dm(days[r[0]]) + (r[1] > r[0] ? ' – ' + dm(days[r[1]]) : '') + ' (' + (r[1] - r[0] + 1) + ' ' + T('дн.') + ')';
         noteText.value = cur; noteErr.textContent = ''; noteModal.hidden = false; noteText.focus();
     }
     function saveNote(text) {
         var e = emps[sel.emp], r = range();
         post(D.urls.note, { employee_id: e.id, start: days[r[0]], end: days[r[1]], note: text }).then(function (res) {
             if (!res.ok) { noteErr.textContent = res.error || 'Error'; return; }
-            var m = D.marks[e.id] || {}, wo = D.writeoffs[e.id] || {}, nt = D.notes[e.id] = D.notes[e.id] || {};
-            for (var i = r[0]; i <= r[1]; i++) { if (!m[days[i]] && !wo[days[i]]) continue; if (text.trim()) nt[days[i]] = text.trim().replace(/\s+/g, ' '); else delete nt[days[i]]; }
+            var nt = D.notes[e.id] = D.notes[e.id] || {};
+            for (var i = r[0]; i <= r[1]; i++) { if (text.trim()) nt[days[i]] = text.trim().replace(/\s+/g, ' '); else delete nt[days[i]]; }
             noteModal.hidden = true; rerow(e.id); paintSel(); say(T('Сохранено.'));
         });
     }
@@ -447,7 +474,7 @@
     table.addEventListener('mouseover', function (ev) {
         var td = ev.target.closest('td.cell');
         if (td && !td.title) { var tr = td.parentNode, e = emps[tr.dataset.emp], i = +td.dataset.i, k = (D.marks[e.id] || {})[days[i]], hs = (D.holidays[e.office] || {})[days[i]], nt = (D.notes[e.id] || {})[days[i]], wo = (D.writeoffs[e.id] || {})[days[i]];
-            var parts = [e.name + ' · ' + dm(days[i])]; if (hs !== undefined) parts.push(D.labels.holiday + (hs ? ': ' + hs : '')); if (k) parts.push(D.labels[k]); if (wo) parts.push(D.labels.writeoff); if ((k || wo) && nt) parts.push(T('Примечание') + ': ' + nt); td.title = parts.join(' — '); }
+            var parts = [e.name + ' · ' + dm(days[i])]; if (hs !== undefined) parts.push(D.labels.holiday + (hs ? ': ' + hs : '')); var mv = (D.moves[e.office] || {})[days[i]]; if (mv) parts.push(D.labels[mv]); if (k) parts.push(D.labels[k]); if (wo) parts.push(D.labels.writeoff); if (nt) parts.push(T('Примечание') + ': ' + nt); td.title = parts.join(' — '); }
         if (!dragging || !td || +td.parentNode.dataset.emp !== sel.emp) return;
         sel.b = +td.dataset.i; paintSel();
     });
@@ -462,6 +489,8 @@
         r = range(); var e = emps[emp], n = r[1] - r[0] + 1;
         document.getElementById('ctx-title').textContent = e.name + ' · ' + dm(days[r[0]]) + (n > 1 ? ' – ' + dm(days[r[1]]) : '') + ' (' + n + ' ' + T('дн.') + ')';
         document.getElementById('ctx-hol-label').textContent = T('{label} для офиса {office}', { label: D.labels.holiday, office: e.office });
+        document.getElementById('ctx-work-label').textContent = T('{label} для офиса {office}', { label: D.labels.work, office: e.office });
+        document.getElementById('ctx-off-label').textContent = T('{label} для офиса {office}', { label: D.labels.off, office: e.office });
         ctx.hidden = false;
         var x = Math.min(ev.clientX, window.innerWidth - ctx.offsetWidth - 8), y = Math.min(ev.clientY, window.innerHeight - ctx.offsetHeight - 8);
         ctx.style.left = Math.max(4, x) + 'px'; ctx.style.top = Math.max(4, y) + 'px';

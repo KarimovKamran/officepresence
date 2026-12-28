@@ -47,7 +47,7 @@ class Pkt:
 @dataclass
 class DayRow:
     day: date
-    weekend: bool
+    weekend: bool                   # нерабочий день недели офиса, с учётом переноса
     holiday: Optional[str]          # название праздника ("" — без названия), None — не праздник
     count: int = 0
     first: Optional[Pkt] = None     # по правилу одного часа
@@ -88,6 +88,7 @@ def compute(store, repository, settings, employee, d_from: date, d_to: date) -> 
     data = PacketsData(employee, logins, d_from, d_to, min_packets=min_packets, window=window)
 
     holidays = store.get_holidays(d_from, d_to)
+    moves = store.get_day_moves(d_from, d_to)
     by_day: dict[date, list[Pkt]] = {}
     if logins:
         tzc: dict[str, ZoneInfo] = {}
@@ -111,7 +112,7 @@ def compute(store, repository, settings, employee, d_from: date, d_to: date) -> 
 
     d = d_from
     while d <= d_to:
-        row = DayRow(d, d.weekday() >= 5, holidays.get((employee.office, d)))
+        row = DayRow(d, not moves.workday(employee.office, d), holidays.get((employee.office, d)))
         pk = sorted(by_day.get(d, []), key=lambda p: p.local)
         if pk:
             row.count = len(pk)

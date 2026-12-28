@@ -17,6 +17,7 @@ Terminology
 * holiday   – a non-working day of one OFFICE (offices have different public holidays),
               optionally with a name. It is not an employee mark: it is excluded from the %
               columns and printed as "Holiday" for everyone in that office.
+* day move  – a weekend day on which an OFFICE works, or a weekday it does not (server/workdays.py).
 """
 from __future__ import annotations
 
@@ -28,6 +29,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable, Optional
+
+from server.workdays import MOVE_KINDS, OFF, WORK, DayMoves
 
 # Manual day marks. Order = order of the buttons in the calendar UI.
 _HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -64,6 +67,7 @@ REPORT_LABELS = {
     "sick": "Sick",
     "trip": "Business trip",
     "new": "New",
+    "off": "Day off",      # a weekday moved to a day off (server/workdays.py)
     "holiday": "Holiday",  # office holiday; not one of KINDS (never set per employee)
 }
 
@@ -121,6 +125,8 @@ AUDIT_LABELS = {
     "training-clear": "Обучение снято",
     "holiday": "Праздник офиса",
     "holiday-clear": "Праздник снят",
+    "day-move": "Перенос рабочих дней офиса",
+    "day-move-clear": "Перенос рабочих дней снят",
     "late-reason-add": "Причина опоздания добавлена",
     "late-reason-delete": "Причина опоздания удалена",
     "employee-add": "Сотрудник добавлен",
@@ -254,6 +260,15 @@ class AttendanceStore:
                     updated_at TEXT NOT NULL,
                     PRIMARY KEY (office, day)
                 );
+                -- Moved working days of an office: kind 'work' (a weekend day it works) | 'off' (a weekday it does not).
+                CREATE TABLE IF NOT EXISTS att_day_moves (
+                    office     TEXT NOT NULL,
+                    day        TEXT NOT NULL,
+                    kind       TEXT NOT NULL,
+                    updated_by TEXT NOT NULL DEFAULT '',
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (office, day)
+                );
                 -- Late arrival is informational only: a separate layer next to att_absences that no
                 -- report or percentage reads. It is handed out through the status API and nothing else.
                 CREATE TABLE IF NOT EXISTS att_late (
@@ -293,7 +308,7 @@ class AttendanceStore:
                     key   TEXT PRIMARY KEY,
                     value TEXT NOT NULL
                 );
-                -- HR calendar: a free-text note on a day (vacation / remote work...). Per employee and day.
+                -- HR calendar: a free-text note on a day, with or without a mark. Per employee and day.
                 CREATE TABLE IF NOT EXISTS att_hr_notes (
                     employee_id INTEGER NOT NULL REFERENCES att_employees(id),
                     day         TEXT    NOT NULL,
@@ -862,12 +877,7 @@ class AttendanceStore:
                         conn.execute("DELETE FROM att_hr_notes WHERE employee_id = ? AND day = ?", (employee_id, day))
                     else:
                         conn.execute("DELETE FROM att_absences WHERE employee_id = ? AND day = ?", (employee_id, day))
-                        # the note of a day HR has written off stays: the assistant does not see either of them
-                        conn.execute(
-                            "DELETE FROM att_hr_notes WHERE employee_id = ? AND day = ? AND NOT EXISTS "
-                            "(SELECT 1 FROM att_hr_writeoff w WHERE w.employee_id = att_hr_notes.employee_id AND w.day = att_hr_notes.day)",
-                            (employee_id, day),
-                        )
+                        # HR's note stays: the assistant does not see it, and a note needs no mark
                 else:
                     if kind == "vacation" and not hr:
                         cur = conn.execute(
@@ -937,8 +947,6 @@ class AttendanceStore:
                 if not on:
                     if iso in before:
                         conn.execute("DELETE FROM att_hr_writeoff WHERE employee_id = ? AND day = ?", (employee_id, iso))
-                        if kinds.get(iso) not in HR_PALETTE:      # the note belonged to the write-off alone
-                            conn.execute("DELETE FROM att_hr_notes WHERE employee_id = ? AND day = ?", (employee_id, iso))
                         changed.append(d)
                 elif skip_days and d in skip_days:
                     continue
@@ -1209,6 +1217,7 @@ class AttendanceStore:
                             "VALUES (?, ?, ?, ?, ?)",
                             (office, day, name, username, now),
                         )
+                        conn.execute("DELETE FROM att_day_moves WHERE office = ? AND day = ?", (office, day))
             conn.execute(
                 "INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, ?, ?)",
                 (
@@ -1221,6 +1230,70 @@ class AttendanceStore:
                 ),
             )
         return days * len(offices)
+
+    # ------------------------------------------------------------------ moved working days (server/workdays.py)
+    def get_day_moves(self, start: date, end: date) -> DayMoves:
+        """The moved days of every office for start <= day <= end; ask its .workday(office, day)."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT office, day, kind FROM att_day_moves WHERE day >= ? AND day <= ?", (start.isoformat(), end.isoformat())
+            ).fetchall()
+        return DayMoves({(r["office"], date.fromisoformat(r["day"])): r["kind"] for r in rows})
+
+    def set_day_moves(self, office: str, start: date, end: date, kind: Optional[str], username: str = "") -> int:
+        """Makes start..end working ("work") or non-working ("off") days of the office; None = back to the ordinary week.
+        Only the exceptions are stored: a weekday made "work" or a Saturday made "off" is just an ordinary day again.
+        "work" takes the holiday off the day (the office works); "off" leaves holidays alone (nobody works anyway).
+        Returns how many days changed."""
+        if not office:
+            raise ValueError("Не выбран офис.")
+        if kind is not None and kind not in MOVE_KINDS:
+            raise ValueError("Некорректные данные.")
+        if end < start:
+            start, end = end, start
+        n = (end - start).days + 1
+        if n > _MAX_RANGE_DAYS:
+            raise ValueError(f"Слишком длинный период (максимум {_MAX_RANGE_DAYS} дней).")
+        now = datetime.now(timezone.utc).isoformat()
+        span = (office, start.isoformat(), end.isoformat())
+        with self._connect() as conn:
+            moves = {r["day"]: r["kind"] for r in conn.execute(
+                "SELECT day, kind FROM att_day_moves WHERE office = ? AND day >= ? AND day <= ?", span)}
+            holidays = {r["day"] for r in conn.execute(
+                "SELECT day FROM att_holidays WHERE office = ? AND day >= ? AND day <= ?", span)}
+            changed: list[str] = []
+            dropped: list[str] = []
+            for i in range(n):
+                d = start + timedelta(days=i)
+                iso = d.isoformat()
+                if kind == OFF and iso in holidays:
+                    continue
+                ordinary = WORK if d.weekday() < 5 else OFF
+                want = None if kind == ordinary else kind
+                touched = False
+                if kind == WORK and iso in holidays:
+                    conn.execute("DELETE FROM att_holidays WHERE office = ? AND day = ?", (office, iso))
+                    dropped.append(iso)
+                    touched = True
+                if want != moves.get(iso):
+                    if want is None:
+                        conn.execute("DELETE FROM att_day_moves WHERE office = ? AND day = ?", (office, iso))
+                    else:
+                        conn.execute(
+                            "INSERT OR REPLACE INTO att_day_moves (office, day, kind, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)",
+                            (office, iso, want, username, now),
+                        )
+                    touched = True
+                if touched:
+                    changed.append(iso)
+            if changed:
+                what = {WORK: "рабочие дни", OFF: "выходные дни", None: "обычные дни недели"}[kind]
+                conn.execute(
+                    "INSERT INTO att_audit (at_utc, username, action, details) VALUES (?, ?, ?, ?)",
+                    (now, username or "?", "day-move" if kind else "day-move-clear",
+                     f"{office}: {', '.join(changed)} -> {what}" + (f"; сняты праздники: {', '.join(dropped)}" if dropped else "")),
+                )
+        return len(changed)
 
     # ------------------------------------------------------------------ late arrival (informational)
     def get_late(self, start: date, end: date) -> dict[tuple[int, date], str]:
@@ -1405,20 +1478,16 @@ class AttendanceStore:
     NOTE_MAX = 300
 
     def hr_get_notes(self, start: date, end: date) -> dict[tuple[int, date], str]:
-        """(employee_id, day) -> note, only for days that still carry a mark or a write-off."""
+        """(employee_id, day) -> note. A note does not need a mark on the day."""
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT n.employee_id, n.day, n.note FROM att_hr_notes n "
-                "WHERE n.day >= ? AND n.day <= ? AND ("
-                "EXISTS (SELECT 1 FROM att_absences a WHERE a.employee_id = n.employee_id AND a.day = n.day) OR "
-                "EXISTS (SELECT 1 FROM att_hr_writeoff w WHERE w.employee_id = n.employee_id AND w.day = n.day))",
+                "SELECT employee_id, day, note FROM att_hr_notes WHERE day >= ? AND day <= ?",
                 (start.isoformat(), end.isoformat()),
             ).fetchall()
         return {(r["employee_id"], date.fromisoformat(r["day"])): r["note"] for r in rows}
 
     def hr_set_note(self, employee_id: int, start: date, end: date, note: str, username: str = "") -> int:
-        """Puts `note` (empty = removes it) on every MARKED day of start..end; returns how many days changed.
-        Unmarked days are skipped: a note belongs to a vacation / remote day, not to an empty cell."""
+        """Puts `note` (empty = removes it) on every day of start..end, marked or empty; returns how many days changed."""
         note = " ".join((note or "").split())
         if len(note) > self.NOTE_MAX:
             raise ValueError("Примечание слишком длинное (максимум 300 символов).")
@@ -1431,32 +1500,15 @@ class AttendanceStore:
             emp = conn.execute("SELECT full_name FROM att_employees WHERE id = ?", (employee_id,)).fetchone()
             if emp is None:
                 raise ValueError("Сотрудник не найден.")
-            marked = {
-                r["day"]
-                for r in conn.execute(
-                    "SELECT day FROM att_absences WHERE employee_id = ? AND day >= ? AND day <= ? AND kind IN (%s)"
-                    % ",".join("?" * len(HR_PALETTE)),
-                    (employee_id, start.isoformat(), end.isoformat(), *HR_PALETTE),
-                )
-            } | {
-                r["day"]
-                for r in conn.execute(
-                    "SELECT day FROM att_hr_writeoff WHERE employee_id = ? AND day >= ? AND day <= ?",
-                    (employee_id, start.isoformat(), end.isoformat()),
-                )
-            }
-            if note and not marked:
-                raise ValueError("В выбранных днях нет отметок — примечание ставится на отпуск, удалёнку и другие отметки.")
             n = 0
             for i in range((end - start).days + 1):
                 day = (start + timedelta(days=i)).isoformat()
                 if note:
-                    if day in marked:
-                        conn.execute(
-                            "INSERT OR REPLACE INTO att_hr_notes (employee_id, day, note, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)",
-                            (employee_id, day, note, username, now),
-                        )
-                        n += 1
+                    conn.execute(
+                        "INSERT OR REPLACE INTO att_hr_notes (employee_id, day, note, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)",
+                        (employee_id, day, note, username, now),
+                    )
+                    n += 1
                 else:
                     n += conn.execute(
                         "DELETE FROM att_hr_notes WHERE employee_id = ? AND day = ?", (employee_id, day)
@@ -1526,26 +1578,28 @@ class AttendanceStore:
     def vacation_periods(self) -> list[tuple[int, date, date, int]]:
         """Every vacation as (employee_id, first_day, last_day, marked_days): consecutive marked
         days are merged, and so are two stretches separated only by a weekend (a vacation marked
-        Mon-Fri and again the next Mon-Fri is one vacation)."""
+        Mon-Fri and again the next Mon-Fri is one vacation); the moved days of the office are taken into account."""
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT a.employee_id, a.day FROM att_absences a JOIN att_employees e ON e.id = a.employee_id "
+                "SELECT a.employee_id, a.day, e.office FROM att_absences a JOIN att_employees e ON e.id = a.employee_id "
                 "WHERE a.kind IN ('vacation', 'pv', 'pvw', 'sl', 'ul') AND e.hr_only = 0 ORDER BY a.employee_id, a.day"
             ).fetchall()
         out: list[tuple[int, date, date, int]] = []
         cur_emp, first, last, count = None, None, None, 0
 
-        def only_weekend_between(a: date, b: date) -> bool:
+        moves = self.get_day_moves(date.min, date.max)
+
+        def only_weekend_between(office: str, a: date, b: date) -> bool:
             d = a + timedelta(days=1)
             while d < b:
-                if d.weekday() < 5:
+                if moves.workday(office, d):
                     return False
                 d += timedelta(days=1)
             return True
 
         for r in rows:
             emp, day = r["employee_id"], date.fromisoformat(r["day"])
-            if emp == cur_emp and (day - last).days >= 1 and only_weekend_between(last, day):
+            if emp == cur_emp and (day - last).days >= 1 and only_weekend_between(r["office"], last, day):
                 last, count = day, count + 1
                 continue
             if cur_emp is not None:

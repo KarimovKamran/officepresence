@@ -20,12 +20,15 @@ assistants edit.
 WO ("Списание отпуска", kind "writeoff") is not a mark but a separate layer (att_hr_writeoff): it takes a day off the vacation
 balance and shows here and in the HR Excel only. No other calendar, report, letter or API reads it.
 
+WD / DO: the moved working days of an office (server/workdays.py): a weekend day it works, a weekday it does not. Set here only;
+the other calendars show them, the counters and the reports count with them.
+
 /hr/requests: the history of everything employees requested or cancelled on the self-service page.
 
 Counting (server/vacation.py): vacation year from the hire date, entitled / used / planned / remaining, SK and
 study-leave counters. A cell shows its mark; a holiday without a mark shows B. When HR marks vacation (V, PV, TD) over
 a range, the office holidays inside it are skipped, like a person typing V around the B cells. Notes on days
-(vacation, remote...) are kept in att_hr_notes.
+(vacation, remote...) are kept in att_hr_notes; a note may stand on an empty day.
 """
 from __future__ import annotations
 
@@ -40,6 +43,7 @@ from server.attendance_db import (
 )
 from server.i18n import current_lang, t
 from server.vacation import Rules, compute_counters, load_rules
+from server.workdays import MOVE_CODES, MOVE_KINDS, MOVE_LABELS, OFF, WORK
 
 # Fills copied from the Excel legend (theme colours resolved to RGB).
 HR_FILLS = {
@@ -55,6 +59,8 @@ HR_FILLS = {
     "holiday": "FBE5D6",
     WRITEOFF: "D9C3E8",
     "weekend": "D9D9D9",
+    WORK: "FFFFFF",
+    OFF: "D9D9D9",
 }
 HR_SKIP_HOLIDAY_KINDS = ("vacation", "pv", "pvw")  # a vacation range does not cover the office's holidays
 MONTHS_EN = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
@@ -107,7 +113,7 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
         )
 
     def labels() -> dict:
-        return {**{k: t(v) for k, v in HR_UI_LABELS.items()}, WRITEOFF: t(WRITEOFF_LABEL)}
+        return {**{k: t(v) for k, v in HR_UI_LABELS.items()}, WRITEOFF: t(WRITEOFF_LABEL), **{k: t(v) for k, v in MOVE_LABELS.items()}}
 
     def year_arg() -> int:
         y = _int_or_none(request.args.get("year"))
@@ -127,7 +133,8 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
         hol: dict[str, set] = {}
         for (office, d) in store.get_holidays(lo, hi):
             hol.setdefault(office, set()).add(d)
-        res = compute_counters(emps, marks, hol, rules, today_local(), asof, year, store.hr_get_writeoffs(lo, hi))
+        res = compute_counters(emps, marks, hol, rules, today_local(), asof, year, store.hr_get_writeoffs(lo, hi),
+                               store.get_day_moves(lo, hi))
         return {str(k): v for k, v in res.items()}
 
     # ------------------------------------------------------------------ page
@@ -186,14 +193,16 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
             "writeoffs": writeoffs,
             "notes": notes,
             "holidays": holidays,
+            "moves": store.get_day_moves(first, last).by_office(),
             "counters": counters_for(emps, year),
             "asof": store.hr_get_meta(f"asof:{year}"),
             "palette": list(HR_PALETTE),
-            "codes": {**HR_CODES, WRITEOFF: WRITEOFF_CODE},
+            "codes": {**HR_CODES, WRITEOFF: WRITEOFF_CODE, **MOVE_CODES},
             "labels": labels(),
             "urls": {
                 "set": url_for("hr_api_set"),
                 "holiday": url_for("hr_api_holiday"),
+                "move": url_for("hr_api_day_move"),
                 "note": url_for("hr_api_note"),
                 "counters": url_for("hr_api_counters"),
                 "asof": url_for("hr_api_asof"),
@@ -241,7 +250,8 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
             # the days that would not be deducted as vacation are not written off either
             skip = {d for (o, d) in store.get_holidays(lo, hi) if o == emp.office}
             if rules.for_office(emp.office).count == "working":
-                skip |= {d for i in range(min((hi - lo).days, 400) + 1) if (d := lo + timedelta(days=i)).weekday() >= 5}
+                moves = store.get_day_moves(lo, hi)
+                skip |= {d for i in range(min((hi - lo).days, 400) + 1) if not moves.workday(emp.office, d := lo + timedelta(days=i))}
             try:
                 changed, taken = store.hr_set_writeoff(employee_id, lo, hi, kind == WRITEOFF, current_user(), skip_days=skip)
             except ValueError as exc:
@@ -277,10 +287,34 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
             return jsonify({"ok": False, "error": t(str(exc))}), 400
         return jsonify({"ok": True, "days": n})
 
+    @app.post("/hr/api/day-move")
+    @hr_required
+    def hr_api_day_move():
+        """Moved working days of one office: kind "work" | "off" | "clear". Answers with the state of the whole range, because
+        a working day also takes a holiday away and only real exceptions from the Mon–Fri week are stored."""
+        payload = request.get_json(silent=True) or {}
+        start, end = _parse_date(payload.get("start")), _parse_date(payload.get("end"))
+        kind = payload.get("kind")
+        office = payload.get("office", "")
+        if start is None or end is None or not (kind == "clear" or kind in MOVE_KINDS):
+            return jsonify({"ok": False, "error": t("Некорректные данные.")}), 400
+        if office not in office_names():
+            return jsonify({"ok": False, "error": t("Нет доступа к этому офису.")}), 403
+        try:
+            n = store.set_day_moves(office, start, end, None if kind == "clear" else kind, current_user())
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": t(str(exc))}), 400
+        lo, hi = min(start, end), max(start, end)
+        return jsonify({
+            "ok": True, "days": n,
+            "moves": store.get_day_moves(lo, hi).by_office([office]).get(office, {}),
+            "holidays": {d.isoformat(): name for (o, d), name in store.get_holidays(lo, hi).items() if o == office},
+        })
+
     @app.post("/hr/api/note")
     @hr_required
     def hr_api_note():
-        """A note (empty text = remove it) on every marked day of start..end of one person."""
+        """A note (empty text = remove it) on every day of start..end of one person."""
         payload = request.get_json(silent=True) or {}
         start, end = _parse_date(payload.get("start")), _parse_date(payload.get("end"))
         employee_id = _int_or_none(payload.get("employee_id"))
@@ -404,12 +438,13 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
     @hr_required
     def hr_requests_page():
         history = store.vac_requests_history()
-        marks, holidays = {}, {}
+        marks, holidays, moves = {}, {}, {}
         if history:
             lo, hi = min(r["start"] for r in history), max(r["end"] for r in history)
             marks = store.get_absences(lo, hi, raw=True)
             for (office, d), name in store.get_holidays(lo.replace(day=1), hi + timedelta(days=31)).items():
                 holidays.setdefault(office, {})[d.isoformat()] = name
+            moves = store.get_day_moves(lo.replace(day=1), hi + timedelta(days=31)).by_office()
         rows = []
         for i, r in enumerate(history):
             emp = r["employee"]
@@ -439,7 +474,7 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
             offices=[o for o in office_names() if o in offices] + sorted(offices - set(office_names())),
             years=sorted({y for r in rows for y in range(r["start"].year, r["end"].year + 1)}, reverse=True),
             kind_labels=labels(),
-            data={"days": {r["i"]: r["iso_days"] for r in rows}, "holidays": holidays, "today": today_local().isoformat()},
+            data={"days": {r["i"]: r["iso_days"] for r in rows}, "holidays": holidays, "moves": moves, "today": today_local().isoformat()},
         )
 
     # ------------------------------------------------------------------ Excel export
@@ -484,7 +519,7 @@ def register_hr_routes(app, *, settings, repository, store: AttendanceStore) -> 
         margin = timedelta(days=400)
         marks = {k: v for k, v in store.get_absences(start - margin, end + margin, raw=True).items() if k[0] in ids}
         holidays = store.get_holidays(start - margin, end + margin)
-        paras = hs.build_summary(people, marks, holidays, start, end, groups)
+        paras = hs.build_summary(people, marks, holidays, start, end, groups, store.get_day_moves(start - margin, end + margin))
         store.audit(current_user(), "hr-summary", f"{start.isoformat()} – {end.isoformat()}" + (f" ({office})" if office else ""))
         return send_file(
             io.BytesIO(hs.make_docx(paras)),
@@ -508,6 +543,7 @@ def build_workbook(store: AttendanceStore, employees, year: int, today: date, co
     hol: dict[str, set[date]] = {}
     for (office, d), _name in store.get_holidays(first, last).items():
         hol.setdefault(office, set()).add(d)
+    moves = store.get_day_moves(first, last)
     counters = counters or {}
     notes = store.hr_get_notes(first, last)
     writeoffs = store.hr_get_writeoffs(first, last)
@@ -529,6 +565,7 @@ def build_workbook(store: AttendanceStore, employees, year: int, today: date, co
         ("Sickness without a sick note", "SK", "sk"),
         ("Remote Work", "RW", "remote"), ("Business Trip", "BT", "trip"),
         ("Vacation write-off (balance only)", WRITEOFF_CODE, WRITEOFF),
+        ("Weekend day moved to a working day", MOVE_CODES[WORK], WORK), ("Weekday moved to a day off", MOVE_CODES[OFF], OFF),
     ]
     for i, (label, code, kind) in enumerate(legend):
         r = 3 + i
@@ -539,7 +576,7 @@ def build_workbook(store: AttendanceStore, employees, year: int, today: date, co
     for cell in (ws["A2"], ws["B2"]):
         cell.font = bold
 
-    head_row, day_row, first_data = 14, 15, 16
+    head_row, day_row, first_data = 16, 17, 18
     as_of = f"\n(As of {date.fromisoformat(asof).strftime('%d/%m/%Y')})" if asof else "\n(all planned days counted)"
     bal_date = date.fromisoformat(asof) if asof else today
     headers = ["Employee", "Location", "Position", "Vacation days entitled (carry + year)", "Taken (V)", "Written off (WO)", "Planned (PV)",
@@ -601,12 +638,15 @@ def build_workbook(store: AttendanceStore, employees, year: int, today: date, co
                 cell.value = HR_CODES[kind] + (f"+{WRITEOFF_CODE}" if wo else "") if kind else WRITEOFF_CODE
                 if kind and wo:
                     cell.alignment = Alignment(horizontal="center", vertical="center", shrink_to_fit=True)
-                if (e.id, d) in notes:
-                    cell.comment = Comment(notes[(e.id, d)], "HR")
             elif d in off_hol:
                 cell.value, cell.fill = "B", fill(HR_FILLS["holiday"])
-            elif d.weekday() >= 5:
-                cell.fill = weekend_fill
+            else:
+                if not moves.workday(e.office, d):
+                    cell.fill = weekend_fill
+                if (e.office, d) in moves:
+                    cell.value = MOVE_CODES[moves[(e.office, d)]]
+            if (e.id, d) in notes:
+                cell.comment = Comment(notes[(e.id, d)], "HR")
         for m, c1, c2 in month_cols:
             v = sum(1 for d, k in by_day.items() if d.month == m and d.year == year and k == "vacation")
             p = sum(1 for d, k in by_day.items() if d.month == m and d.year == year and k in ("pv", "pvw"))

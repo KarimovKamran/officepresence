@@ -7,8 +7,8 @@ Where each day comes from
 -------------------------
 Exactly the weekly report's rule (attendance_report.DayClassifier): a manual mark from the calendar wins, otherwise the
 heartbeats (Office when at least `office_day_min_hours` hours from an office network, else Remote when there were remote
-packets), otherwise "Office" for people without a PC. Only working days Mon–Fri that are NOT a holiday of the employee's
-office are counted. On top of that, for the month:
+packets), otherwise "Office" for people without a PC. Only working days (Mon–Fri with the office's moved days) that are NOT a
+holiday of the employee's office are counted. On top of that, for the month:
   * the working days before the employee's start date are "New" (as HR fills it in by hand);
   * a day with no information at all goes to no column — so the row adds up to less than the working days and the
     person's % is lower, the same "no information = not in the office" rule as in the weekly report.
@@ -63,6 +63,7 @@ class MonthBlock:
     working_days: int
     holidays: list[tuple[date, str]] = field(default_factory=list)
     rows: list[MonthRow] = field(default_factory=list)
+    moves_note: str = ""            # the moved working days, "" when there are none
 
 
 @dataclass
@@ -85,10 +86,10 @@ def month_bounds(year: int, month: int, today: date) -> Optional[tuple[date, dat
     return (first, last, False) if last >= first else None
 
 
-def _working_days(office: str, first: date, last: date, holidays: dict) -> int:
+def _working_days(office: str, first: date, last: date, holidays: dict, moves) -> int:
     n, day = 0, first
     while day <= last:
-        if day.weekday() < 5 and (office, day) not in holidays:
+        if moves.workday(office, day) and (office, day) not in holidays:
             n += 1
         day += timedelta(days=1)
     return n
@@ -143,7 +144,8 @@ def compute_month(
     for office, people in by_office.items():
         block = MonthBlock(
             office=office,
-            working_days=_working_days(office, first, last, days.holidays),
+            working_days=_working_days(office, first, last, days.holidays, days.moves),
+            moves_note=days.moves.describe(office, first, last),
             holidays=sorted((d, name) for (o, d), name in days.holidays.items() if o == office and d.weekday() < 5),
         )
         for emp in _dep_grouped(people):
@@ -151,7 +153,7 @@ def compute_month(
             no_info = 0
             day = first
             while day <= last:
-                if day.weekday() < 5 and (office, day) not in days.holidays:
+                if days.moves.workday(office, day) and (office, day) not in days.holidays:
                     manual = days.absences.get((emp.id, day))
                     if emp.start_date and day < emp.start_date and not manual:
                         status = "new"                       # not hired yet: "New", as in HR's file
@@ -227,7 +229,7 @@ def build_workbook(data: MonthData, generated_on: date) -> Workbook:
         days_ws.cell(row=r, column=4, value=block.working_days).font = Font(name=_FONT, size=10)
         days_ref[block.office] = f"'{_DAYS_SHEET}'!$D${r}"
     days_ws.cell(row=4 + len(data.blocks), column=2,
-                 value=f"Пн–пт {data.first:%d.%m}–{data.last:%d.%m.%Y} без праздников офиса.").font = Font(name=_FONT, size=9, italic=True, color="595959")
+                 value=f"Пн–пт {data.first:%d.%m}–{data.last:%d.%m.%Y} без праздников офиса, с учётом переноса рабочих дней.").font = Font(name=_FONT, size=9, italic=True, color="595959")
 
     head_fill = PatternFill("solid", fgColor=_HEAD)
     head_font = Font(name=_FONT, size=10, bold=True, color="FFFFFF")
@@ -313,6 +315,8 @@ def build_workbook(data: MonthData, generated_on: date) -> Workbook:
         notes = []
         if block.holidays:
             notes.append("Праздничные дни (не входят в рабочие): " + "; ".join(f"{d:%d.%m} {name}".rstrip() for d, name in block.holidays))
+        if block.moves_note:
+            notes.append(block.moves_note)
         missing = [p for p in block.rows if p.no_info]
         if missing:
             notes.append("Нет данных (дни не попали ни в одну колонку): "

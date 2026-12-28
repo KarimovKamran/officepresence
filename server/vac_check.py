@@ -157,8 +157,9 @@ def main() -> None:
     for (office, d) in store.get_holidays(lo, hi):
         hol.setdefault(office, set()).add(d)
     wo = store.hr_get_writeoffs(lo, hi)
-    cnt = compute_counters(emps, marks, hol, rules, ref, asof=ref, writeoffs=wo)          # balance on the date
-    cnt_all = compute_counters(emps, marks, hol, rules, ref, writeoffs=wo)                  # the whole year, every planned mark
+    moves = store.get_day_moves(lo, hi)
+    cnt = compute_counters(emps, marks, hol, rules, ref, asof=ref, writeoffs=wo, moves=moves)          # balance on the date
+    cnt_all = compute_counters(emps, marks, hol, rules, ref, writeoffs=wo, moves=moves)                  # the whole year, every planned mark
 
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill

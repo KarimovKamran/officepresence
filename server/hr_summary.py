@@ -27,8 +27,10 @@ from __future__ import annotations
 import io
 import zipfile
 from datetime import date, timedelta
-from typing import Iterable
+from typing import Iterable, Optional
 from xml.sax.saxutils import escape
+
+from server.workdays import DayMoves
 
 MONTHS_NOM = ("Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь")
 MONTHS_GEN = ("января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря")
@@ -92,15 +94,19 @@ def build_periods(
     marks: dict[date, str],
     kinds: Iterable[str],
     holidays: set[date],
+    moves: Optional[DayMoves] = None,
+    office: str = "",
 ) -> list[tuple[date, date]]:
-    """Runs of marked days; days separated only by weekends / the office's holidays are joined."""
+    """Runs of marked days; days separated only by weekends / the office's holidays are joined (`moves`: the office's
+    moved working days)."""
+    moves = DayMoves() if moves is None else moves
     kinds = set(kinds)
     days = sorted(d for d, k in marks.items() if k in kinds)
     out: list[list[date]] = []
     for d in days:
         if out:
             gap = [out[-1][1] + timedelta(days=i) for i in range(1, (d - out[-1][1]).days)]
-            if all(g.weekday() >= 5 or g in holidays for g in gap):
+            if all(not moves.workday(office, g) or g in holidays for g in gap):
                 out[-1][1] = d
                 continue
         out.append([d, d])
@@ -118,6 +124,7 @@ def build_summary(
     start: date,
     end: date,
     groups: Iterable[str] = ("vac", "rw"),
+    moves: Optional[DayMoves] = None,
 ) -> list[str]:
     """The letter as a list of paragraphs ("" = blank line)."""
     want = set(groups)
@@ -136,7 +143,7 @@ def build_summary(
         for key, kinds, suffix in GROUPS:
             if key not in want:
                 continue
-            for a, b in build_periods(m, kinds, hol_by_office.get(p.office, set())):
+            for a, b in build_periods(m, kinds, hol_by_office.get(p.office, set()), moves, p.office):
                 entries.append((short_name(p.full_name), a, b, suffix, p.full_name))
 
     paras = ["Коллеги, привет!", "", "Направляю сводку по графику отпусков"]

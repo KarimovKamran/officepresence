@@ -730,6 +730,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
             "late": late,
             "training": training,
             "holidays": holidays,
+            "moves": store.get_day_moves(first_day, last_day).by_office(holiday_offices),
             "reasons": store.list_late_reasons(),
             "labels": ui_labels(),
             "short": _KIND_SHORT_EN if current_lang() == "en" else _KIND_SHORT,
@@ -868,7 +869,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         late = {k: v for k, v in store.get_late(start, end).items() if k[0] in ids}
         training = {k: v for k, v in store.get_training(start, end).items() if k[0] in ids}
         holidays = [k for k in store.get_holidays(start, end) if k[0] in {e.office for e in people}]
-        result = allin.compute_allin(people, marks, late, training, holidays, start, end, kinds, max_absent)
+        result = allin.compute_allin(people, marks, late, training, holidays, start, end, kinds, max_absent, store.get_day_moves(start, end))
         return jsonify({"ok": True, "people": len(people), **result})
 
     @app.post("/calendar/api/late-reasons")

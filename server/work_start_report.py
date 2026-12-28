@@ -6,8 +6,8 @@ An .xlsx matrix — one block per office, one row per employee, one column per d
 * the cell is the time of the person's FIRST (CONFIRMED, see server/arrival.py: a lone stray packet does not count) heartbeat from an office network that day, as the local
   clock of the office where that computer sits (its own timezone, decided by the packet's source IP);
   a day with no office packet stays empty (remote work, vacation, a day off, a computer that was off);
-* an arrival later than `late_after` (11:00) on a working day (Mon–Fri, not a holiday of the person's own
-  office) is a late arrival: the cell is highlighted. The comparison is on whole minutes, so 11:00:40 is
+* an arrival later than `late_after` (11:00) on a working day (Mon–Fri with the office's moved days, not a holiday of the
+  person's own office) is a late arrival: the cell is highlighted. The comparison is on whole minutes, so 11:00:40 is
   not late and 11:01 is; weekend / holiday visits are shown but never counted;
 * the "Опозданий" column counts them; MORE than `systematic_over` (10) late arrivals in the month put the
   mark «Систематические опоздания» in the last column.
@@ -56,6 +56,7 @@ class OfficeBlock:
     office: str
     rows: list[PersonRow]
     holidays: set[date]
+    days_off: set[date] = field(default_factory=set)   # weekends of the office, its moved days included
 
 
 @dataclass
@@ -100,6 +101,7 @@ def compute_work_start(
     by_id = {e.id: e for e in employees}
     rows = {e.id: PersonRow(e.id, e.full_name, e.job_title) for e in employees}
     holidays_all = store.get_holidays(first, last)
+    moves = store.get_day_moves(first, last)
     login_to_emp = store.login_map()
 
     # one query for the month (± a day: the local date of an office can differ from the UTC one)
@@ -128,7 +130,7 @@ def compute_work_start(
         row = rows[emp_id]
         row.arrivals[day] = t
         emp = by_id[emp_id]
-        if day.weekday() < 5 and (emp.office, day) not in holidays_all and t > late_after:
+        if moves.workday(emp.office, day) and (emp.office, day) not in holidays_all and t > late_after:
             row.late_days.add(day)
 
     blocks: list[OfficeBlock] = []
@@ -137,6 +139,7 @@ def compute_work_start(
             office,
             [rows[e.id] for e in employees if e.office == office],
             {d for (o, d) in holidays_all if o == office},
+            {d for d in days if not moves.workday(office, d)},
         ))
     return WorkStartData(first, days, blocks, late_after, systematic_over, min_packets, confirm_minutes)
 
@@ -198,7 +201,7 @@ def build_workbook(data: WorkStartData, office_titles: Optional[dict[str, str]] 
                 cell = ws.cell(row=r, column=c_first + i)
                 cell.border = _BORDER
                 cell.alignment = Alignment(horizontal="center")
-                if d.weekday() >= 5:
+                if d in block.days_off:
                     cell.fill = _FILL_WEEKEND
                 elif d in block.holidays:
                     cell.fill = _FILL_HOLIDAY

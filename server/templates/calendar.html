@@ -109,7 +109,7 @@
             <button type="submit" class="nav-btn nav-today">{{ _('Показать') }}</button>
             <button type="button" class="nav-btn" id="allin-cancel">{{ _('Отмена') }}</button>
         </div>
-        <p class="muted small">{{ _('0 — только дни, когда в офисе все. Считаются рабочие дни (пн–пт, без праздников офиса) и только ручные отметки календаря; без отметки человек в офисе.') }}</p>
+        <p class="muted small">{{ _('0 — только дни, когда в офисе все. Считаются рабочие дни (пн–пт с учётом переноса, без праздников офиса) и только ручные отметки календаря; без отметки человек в офисе.') }}</p>
     </form>
 </div>
 
@@ -222,12 +222,13 @@
 
     // ---------------------------------------------------------------- model -> cell look
     function look(tr, i) {
-        var day = days[i], cls = 'cell', text = '', title = '';
-        if (dows[i] === 0 || dows[i] === 6) cls += ' weekend';
+        var day = days[i], cls = 'cell', text = '', mv = (D.moves[tr.dataset.office] || {})[day], title = mv ? T(mv === 'off' ? 'Выходной день (перенос)' : 'Рабочий день (перенос)') : '';
+        if (mv ? mv === 'off' : dows[i] === 0 || dows[i] === 6) cls += ' weekend';
         if (day === D.today) cls += ' today';
         if (tr.classList.contains('holiday-row')) {
             var hn = (D.holidays[tr.dataset.office] || {})[day];
             if (hn !== undefined) { cls += ' kind-holiday'; text = T('П'); title = hn; }
+            else if (mv) text = mv === 'off' ? T('Вых') : T('Раб');
         } else {
             var id = tr.dataset.emp, kind = (D.marks[id] || {})[day], late = (D.late[id] || {})[day];
             var hol = (D.holidays[tr.dataset.office] || {})[day];
@@ -537,6 +538,7 @@
             done = function () {
                 cells.forEach(function (c) {
                     setModel(D.holidays, tr.dataset.office, days[+c.dataset.i], act === 'holiday' ? name : null);
+                    if (act === 'holiday') setModel(D.moves, tr.dataset.office, days[+c.dataset.i], null);
                     repaint(c);
                     table.querySelectorAll('tr[data-emp][data-office="' + tr.dataset.office.replace(/"/g, '\\"') + '"] td.cell[data-i="' + c.dataset.i + '"]').forEach(repaint);
                 });

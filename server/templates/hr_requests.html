@@ -95,7 +95,7 @@
 
     // ---------------------------------------------------------------- the calendar of one request
     var modal = document.getElementById('rq-modal'), box = document.getElementById('rq-box'), opener = null;
-    function month(y, m, on, hol) {
+    function month(y, m, on, hol, mv) {
         var wrap = el('div', 'rq-month'), grid = el('div', 'rq-grid');
         wrap.appendChild(el('b', '', MONTHS[m] + ' ' + y));
         DOW.forEach(function (d) { grid.appendChild(el('span', 'dow', d)); });
@@ -103,7 +103,7 @@
         for (var i = 0; i < lead; i++) grid.appendChild(el('span'));
         for (var d = 1; d <= last; d++) {
             var iso = new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10), c = el('span', '', d);
-            if ((lead + d - 1) % 7 >= 5) c.classList.add('we');
+            if (mv[iso] ? mv[iso] === 'off' : (lead + d - 1) % 7 >= 5) c.classList.add('we');
             if (hol[iso] !== undefined) { c.classList.add('hol'); c.title = T('Праздничный день') + (hol[iso] ? ': ' + hol[iso] : ''); }
             if (on[iso]) c.classList.add('on');
             if (iso === D.today) c.classList.add('today');
@@ -113,7 +113,7 @@
         return wrap;
     }
     function open(btn) {
-        var tr = btn.closest('tr'), days = D.days[tr.dataset.i], on = {}, hol = D.holidays[tr.dataset.office] || {};
+        var tr = btn.closest('tr'), days = D.days[tr.dataset.i], on = {}, hol = D.holidays[tr.dataset.office] || {}, mv = D.moves[tr.dataset.office] || {};
         days.forEach(function (d) { on[d] = 1; });
         document.getElementById('rq-title').textContent = tr.querySelector('.rq-name').textContent;
         document.getElementById('rq-sub').textContent = tr.querySelector('.vr-tag').textContent + ': ' + btn.textContent + ' · ' + T('дней') + ': ' + tr.querySelector('.rq-days').textContent;
@@ -123,7 +123,7 @@
         // a month without a single day of the request (a gap in a long one) is left out
         for (; y * 12 + m <= end; m === 11 ? (y++, m = 0) : m++) {
             var key = y + '-' + ('0' + (m + 1)).slice(-2);
-            if (days.some(function (d) { return d.slice(0, 7) === key; })) months.appendChild(month(y, m, on, hol));
+            if (days.some(function (d) { return d.slice(0, 7) === key; })) months.appendChild(month(y, m, on, hol, mv));
         }
         var note = document.getElementById('rq-note');
         note.hidden = btn.dataset.exact === '1';
