@@ -773,3 +773,6 @@ table.cal tr.overlap-row td.ov-2 { background: #f3b8aa; }
 .rq-grid .on { background: #1a73e8; color: #fff; font-weight: 600; }
 .rq-cancel .rq-grid .on { background: #8a8a8a; text-decoration: line-through; }
 .rq-grid .today { box-shadow: inset 0 0 0 2px var(--ink); }
+
+/* «Часы сотрудника по дням» (/attendance) */
+.eh-table tfoot th { background: #d9e1f2; color: var(--ink); font-size: 14px; font-weight: 700; letter-spacing: 0; text-transform: none; }

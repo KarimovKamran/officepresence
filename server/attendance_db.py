@@ -139,6 +139,7 @@ AUDIT_LABELS = {
     "seed": "Стартовый список",
     "attendance-report": "Отчёт посещаемости",
     "hours-report": "Отчёт «Отработанные часы, %»",
+    "employee-hours-report": "Отчёт «Часы сотрудника по дням»",
     "hr-balance": "Остаток отпуска (HR)",
     "hr-import": "Импорт из Excel (HR)",
     "hr-summary": "Сводка отпусков (HR)",

@@ -243,6 +243,7 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         without_login = [e for e in employees if e.id not in linked and e.default_status != "office"]
         return render_template(
             "attendance.html",
+            eh=None if hours_hidden() else employee_hours_view(),
             monday=monday,
             friday=monday + timedelta(days=4),
             prev_week=monday - timedelta(days=7),
@@ -354,6 +355,75 @@ def register_attendance_routes(app, *, settings, repository, store: AttendanceSt
         store.audit(current_user(), "hours-report", f"{start.isoformat()} – {end.isoformat()}" + (f" ({office})" if office else ""))
         return send_file(
             io.BytesIO(payload), as_attachment=True, download_name=name,
+            mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+
+    # ---- «Часы сотрудника по дням»: one person, every day of the period (the same people as the hours report above)
+    def employee_hours_params():
+        """(people to choose from, chosen Employee | None, from, to, error | None) of ?emp=&from=&to=."""
+        from server import hours_report as hrep
+
+        people = sorted((e for e in store.list_employees(include_inactive=True) if not e.no_attendance),
+                        key=lambda e: (not e.active, e.full_name.lower()))
+        today = today_local()
+        emp = next((e for e in people if e.id == _int_or_none(request.args.get("emp"))), None)
+        raw_from, raw_to = request.args.get("from"), request.args.get("to")
+        start = _parse_date(raw_from) if raw_from else today.replace(day=1)
+        end = _parse_date(raw_to) if raw_to else today
+        error = None
+        if request.args.get("emp") and emp is None:
+            error = t("Выберите сотрудника из списка.")
+        if start is None or end is None or end < start or start.year < 2000 or end.year > 2100:
+            start, end, emp = today.replace(day=1), today, None
+            error = t("Укажите период: дата «с» не позже даты «по».")
+        elif (end - start).days + 1 > hrep.MAX_DAYS:
+            emp, error = None, t("Период не может быть длиннее года.")
+        return people, emp, start, end, error
+
+    def employee_hours_compute(emp, start: date, end: date):
+        from server import employee_hours
+
+        return employee_hours.compute(
+            store, repository, emp, start, end,
+            interval_minutes=settings.interval_minutes, pause_threshold_minutes=settings.pause_threshold_minutes,
+            office_day_min_hours=settings.office_day_min_hours,
+        )
+
+    def employee_hours_view() -> dict:
+        from server import employee_hours
+
+        people, emp, start, end, error = employee_hours_params()
+        today = today_local()
+        month_start = today.replace(day=1)
+        prev_end = month_start - timedelta(days=1)
+        return {
+            "people": people, "emp": emp, "start": start.isoformat(), "end": end.isoformat(), "error": error,
+            "data": employee_hours_compute(emp, start, end) if emp else None,
+            "hm": employee_hours.hm, "dow": employee_hours.dow_names(current_lang()),
+            "presets": [
+                (t("Этот месяц"), month_start, today),
+                (t("Прошлый месяц"), prev_end.replace(day=1), prev_end),
+                (t("Последние 30 дней"), today - timedelta(days=29), today),
+                (t("С начала года"), today.replace(month=1, day=1), today),
+            ],
+        }
+
+    @app.get("/attendance/employee-hours.xlsx")
+    @login_required
+    def attendance_employee_hours():
+        from server import employee_hours
+
+        if hours_hidden():
+            abort(403)
+        _people, emp, start, end, error = employee_hours_params()
+        if emp is None:
+            flash(error or t("Выберите сотрудника из списка."))
+            return redirect(url_for("attendance_page"))
+        payload = employee_hours.build_workbook(employee_hours_compute(emp, start, end), current_lang())
+        store.audit(current_user(), "employee-hours-report", f"{emp.full_name}: {start:%d.%m.%Y}–{end:%d.%m.%Y}")
+        who = re.sub(r"[^a-z0-9]+", "_", transliterate(emp.full_name).lower()).strip("_") or str(emp.id)
+        return send_file(
+            io.BytesIO(payload), as_attachment=True, download_name=f"hours_{who}_{start:%Y-%m-%d}_{end:%Y-%m-%d}.xlsx",
             mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
 

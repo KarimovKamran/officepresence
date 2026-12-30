@@ -53,6 +53,8 @@ class DayInfo:
     counted: bool             # the day is over (before the employee's today) and inside the period
     norm: bool                # it adds NORM_HOURS to the norm (a normal working day that is over)
     future: bool = False      # after the employee's today
+    from_office: bool = False   # there are packets from the office network / from outside it (remote) on this day
+    from_remote: bool = False
     remote: bool = False      # a Remote day: marked Remote in the calendar, or (no mark) mostly from outside the office network
 
 
@@ -74,14 +76,15 @@ class HoursData:
 def compute_hours(
     store: AttendanceStore, repository, *, interval_minutes: int, pause_threshold_minutes: int,
     start: date, end: date, office_order: list, offices: Optional[list] = None, now_utc: Optional[datetime] = None,
-    office_day_min_hours: float = 1.0,
+    office_day_min_hours: float = 1.0, employee: Optional[Employee] = None,
 ) -> HoursData:
+    """`employee` = only this person (also a hidden one): the same rules, but only their own packets are read."""
     now_utc = now_utc or datetime.now(timezone.utc)
     if end < start:
         start, end = end, start
     if (end - start).days + 1 > MAX_DAYS:
         raise ValueError("Период не может быть длиннее года.")
-    employees = [e for e in store.list_employees() if offices is None or e.office in offices]
+    employees = [employee] if employee else [e for e in store.list_employees() if offices is None or e.office in offices]
     employees = [e for e in employees if not getattr(e, "no_attendance", False)]  # «только в календарях»
     absences = store.get_absences(start, end)
     holidays = store.get_holidays(start, end)
@@ -101,7 +104,13 @@ def compute_hours(
     stamps: dict[tuple[int, date], list[datetime]] = {}
     office_stamps: dict[tuple[int, date], list[datetime]] = {}
     remote_stamps: dict[tuple[int, date], list[datetime]] = {}
-    for events, own in ((repository.get_events(window_from, window_to), office_stamps), (repository.get_remote_events(window_from, window_to), remote_stamps)):
+    if employee:
+        own_events = repository.get_login_events(store.logins_by_employee().get(employee.id, []), window_from, window_to)
+        office_events = [evt for evt, kind in own_events if kind == "office"]
+        remote_events = [evt for evt, kind in own_events if kind == "remote"]
+    else:
+        office_events, remote_events = repository.get_events(window_from, window_to), repository.get_remote_events(window_from, window_to)
+    for events, own in ((office_events, office_stamps), (remote_events, remote_stamps)):
         for evt in events:
             emp_id = login_to_emp.get(((evt.domain or "").strip().lower(), (evt.user or "").strip().lower()))
             if emp_id is None or emp_id not in emp_by_id:
@@ -151,7 +160,8 @@ def compute_hours(
                     remote = hours_of(remote_stamps.get((emp.id, day))) > 0 and hours_of(office_stamps.get((emp.id, day))) < office_day_min_hours
             if day.weekday() >= 5 and (workday or (h > 0 and day != today)):
                 out.weekend_worked.add(day)
-            p.days[day] = DayInfo(hours=h, status=status, counted=over, norm=over and status is None, future=day > today, remote=remote)
+            p.days[day] = DayInfo(hours=h, status=status, counted=over, norm=over and status is None, future=day > today, remote=remote,
+                                  from_office=(emp.id, day) in office_stamps, from_remote=(emp.id, day) in remote_stamps)
             day += timedelta(days=1)
         out.people.append(p)
         if emp.office not in out.offices:

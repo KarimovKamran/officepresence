@@ -78,6 +78,75 @@
 </form>
 {% endif %}
 
+{% if eh %}
+<h2 id="emp-hours">{{ _('Часы сотрудника по дням') }}</h2>
+<p class="muted">{{ _('Выберите сотрудника и период: по каждому дню будет показано, сколько часов отработано. Считается как в отчёте «Отработанные часы, %»: офис и удалёнка вместе, по местному времени офиса сотрудника, перерывы не входят. Норма — 8 часов в рабочий день, кроме праздников, отпуска, больничного и командировки.') }}</p>
+<form method="get" action="{{ url_for('attendance_page') }}#emp-hours" class="report-form pk-form">
+    <label class="pk-emp">{{ _('Сотрудник') }}
+        <input type="search" id="eh-find" placeholder="{{ _('Поиск по ФИО…') }}" autocomplete="off">
+        <select name="emp" id="eh-emp" required>
+            <option value="">{{ _('— выберите —') }}</option>
+            {% for label, active in ((_('Работают'), true), (_('Неактивные'), false)) %}
+            {% set group = eh.people|selectattr('active')|list if active else eh.people|rejectattr('active')|list %}
+            {% if group %}<optgroup label="{{ label }}">
+            {% for e in group %}<option value="{{ e.id }}"{% if eh.emp and e.id == eh.emp.id %} selected{% endif %}>{{ e.full_name }}{% if e.office %} · {{ e.office }}{% endif %}</option>{% endfor %}
+            </optgroup>{% endif %}
+            {% endfor %}
+        </select>
+    </label>
+    <label>{{ _('С какого дня') }} <input type="date" name="from" id="eh-from" value="{{ eh.start }}" required></label>
+    <label>{{ _('По какой день (включительно)') }} <input type="date" name="to" id="eh-to" value="{{ eh.end }}" required></label>
+    <button type="submit">{{ _('Показать') }}</button>
+    <button type="submit" formaction="{{ url_for('attendance_employee_hours') }}">{{ _('Скачать Excel') }}</button>
+</form>
+<p class="pk-presets small">{% for label, a, b in eh.presets %}<a href="#emp-hours" data-from="{{ a.isoformat() }}" data-to="{{ b.isoformat() }}">{{ label }}</a>{% endfor %}</p>
+{% if eh.error %}<div class="notice">{{ eh.error }}</div>{% endif %}
+{% if eh.data %}
+{% set d = eh.data %}
+{% if not d.has_logins %}<div class="notice">{{ _('К сотруднику не привязан ни один логин, поэтому часов по нему нет.') }}</div>{% endif %}
+{% if not eh.emp.active %}<div class="notice muted-notice">{{ _('Сотрудник неактивен. Норма считается за весь период, поэтому выбирайте период по его последний рабочий день.') }}</div>{% endif %}
+<p><b>{{ eh.emp.full_name }}</b>{% if eh.emp.office %} · {{ eh.emp.office }}{% endif %} ·
+    {{ _('Итого отработано:') }} <b>{{ eh.hm(d.total_minutes) }}</b> · {{ _('норма:') }} <b>{{ eh.hm(d.norm_minutes) }}</b> ·
+    {{ _('дней с часами:') }} <b>{{ d.days_worked }}</b></p>
+<table class="data-table pk-table eh-table">
+    <thead><tr><th>{{ _('Дата') }}</th><th>{{ _('Отработано, ч:мин') }}</th><th>{{ _('Норма') }}</th><th>{{ _('Откуда') }}</th><th>{{ _('Примечание') }}</th></tr></thead>
+    <tbody>
+    {% for r in d.rows %}
+        <tr class="{{ 'pk-hol' if r.holiday else ('pk-we' if r.day_off else '') }}">
+            <td class="nowrap">{{ r.day.strftime('%d.%m.%Y') }} <span class="pk-dow">{{ eh.dow[r.day.weekday()] }}</span></td>
+            <td class="nowrap">{% if r.minutes is none %}—{% else %}<b>{{ eh.hm(r.minutes) }}</b>{% endif %}</td>
+            <td class="nowrap">{{ eh.hm(r.norm_minutes) if r.norm_minutes else '—' }}</td>
+            <td>{{ r.where }}</td>
+            <td class="pk-note">{{ r.note }}</td>
+        </tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><th>{{ _('Итого') }}</th><th>{{ eh.hm(d.total_minutes) }}</th><th>{{ eh.hm(d.norm_minutes) }}</th><th></th><th></th></tr></tfoot>
+</table>
+{% endif %}
+<script>
+(function () {
+    var find = document.getElementById('eh-find'), sel = document.getElementById('eh-emp');
+    find.addEventListener('input', function () {
+        var q = find.value.trim().toLowerCase(), first = null;
+        Array.prototype.forEach.call(sel.querySelectorAll('option[value]:not([value=""])'), function (o) {
+            o.hidden = !!q && o.textContent.toLowerCase().indexOf(q) < 0;
+            if (!o.hidden && !first) first = o;
+        });
+        if (q && first && (sel.selectedIndex < 1 || sel.options[sel.selectedIndex].hidden)) sel.value = first.value;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.pk-presets a'), function (a) {
+        a.addEventListener('click', function (e) {
+            e.preventDefault();
+            document.getElementById('eh-from').value = a.dataset.from;
+            document.getElementById('eh-to').value = a.dataset.to;
+            if (sel.value) sel.form.submit();
+        });
+    });
+})();
+</script>
+{% endif %}
+
 <h2>{{ _('Ранее сформированные') }}</h2>
 {% if existing_reports %}
 <table class="data-table">
